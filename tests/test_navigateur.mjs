@@ -698,6 +698,91 @@ try {
     await B.js(`(E.journal_repas = window.__journalAvant, true)`);
   });
 
+  await test('Historique : changer un plat d\'une semaine finie, ajouter un oubli, « Je ne l\'ai pas mangé »', async () => {
+    // Taha, 29/11/2026 : « ajoute pouvoir changer un plat dans l'historique ou ajouter un plat oublié ». Une semaine finie
+    // de démonstration est posée dans l'historique du compte d'essai (le vrai moteur la corrige), puis celui d'avant revient.
+    await aller('#/historique');
+    vrai(await attendre(`document.querySelector('main h1')`, 10000) >= 0, 'pas d\'historique');
+    if (!(await B.js(`Object.keys(M.profils || {}).length <= 1`))) { console.log('        (plusieurs profils chargés : essai sauté)'); return; }
+    try {
+      const p = await B.js(`(async () => {
+        const { data } = await sb.from("fichiers").select("contenu").eq("user_id", M.uid).eq("nom", "historique.json");
+        window.__histoAvant = data && data.length ? data[0].contenu : null;
+        const h = window.__histoAvant ? JSON.parse(window.__histoAvant) : { semaines: [], notes: [], gouts: {} };
+        const J = E.journal_repas, plus = (iso, n) => { const d = new Date(iso + "T12:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+        const debuts = [E.semaine, ...((E.mois || {}).semaines || [])].filter(s => s && s.debut).map(s => s.debut);
+        const debut = plus([J.aujourdhui, ...debuts].sort()[0], -7);         // la semaine juste avant les semaines composées
+        const bon = r => !r.tel_quel && r.kcal > 0 && (r.ing || []).some(i => i.u !== "qs") && !estExclu(r.id);
+        const pdj = E.recettes.find(r => r.cat === "petitdej" && bon(r)), plats = E.recettes.filter(r => r.cat === "plat" && bon(r));
+        const [dej, din, oubli] = plats, somme = c => Math.round((pdj[c] || 0) + (dej[c] || 0) + (din[c] || 0));
+        const jours = [...Array(7)].map((_, n) => { const date = plus(debut, n);
+          return { jour: new Intl.DateTimeFormat("fr-FR", { weekday: "long" }).format(new Date(date + "T12:00")).replace(/^./, c => c.toUpperCase()),
+            pdj: pdj.id, dej: dej.id, din: din.id, collations: [], fruits: [], facteur: 1, kcal: somme("kcal"), prot: somme("prot"),
+            gluc: somme("gluc"), lip: somme("lip"), fib: somme("fib"), cout: 0, dej_reste: false, reste_mange: null,
+            cuisine: [[pdj, "matin"], [dej, "midi"], [din, "soir"]].map(([r, quand]) => ({ id: r.id, portions: 1, quand, fait_le: date + "T12:00:00" })) }; });
+        h.semaines = [{ id: "essai-historique-" + debut, cree_le: debut + "T08:00:00.000", debut, etat: "terminee", phase: "",
+          objectif: { kcal: 2400, prot: 150 }, budget_semaine: 0, cout: 0, modes: ["flemmard"], jours, plats: [] }, ...(h.semaines || [])];
+        await envoyer({ type: "fichiers", fichiers: [{ nom: "historique.json", contenu: JSON.stringify(h) }] });
+        await appel("/api/etat"); rendre();
+        return { date: plus(debut, 2), pdj: pdj.id, dej: dej.id, din: din.id, oubli: oubli.id, nomOubli: oubli.nom, nomDin: din.nom,
+          k: -1 - (E.passees || []).findIndex(s => s.debut === debut) };
+      })()`);
+      vrai(p.k < 0, `la semaine finie n'arrive pas dans E.passees`);
+      const D = JSON.stringify(p.date), jourJ = `(E.journal_repas.jours.find(j => j.date === ${D}) || { repas: [] })`;
+      const ouvrir = moment => B.js(`(() => { const a = [...document.querySelectorAll('.jour-histo a.repas')].find(a => a.dataset.date === ${D} && a.dataset.momentVu === ${JSON.stringify(moment)});
+        if (!a) return 'pas de tuile ' + ${JSON.stringify(moment)}; a.closest('details').open = true; a.click(); return ''; })()`);
+      const confirmer = async () => {
+        vrai(await attendre(`!!document.querySelector('#dialogue[open] .feuille.ap [type=submit]')`, 10000) >= 0, 'pas d\'aperçu');
+        const ap = await B.js(`({ sur: document.querySelector('.ap-sur').textContent, txt: document.querySelector('.feuille.ap').textContent.replace(/\\s+/g, ' ') })`);
+        await viderToast(); await B.js(`document.querySelector('.feuille.ap [type=submit]').click()`);
+        const t = await toast(); await synchro(); return { ...ap, toast: t };
+      };
+      await aller('#/historique');
+      // 1. Changer ce plat : la carte en a les boutons, la liste nomme le jour par sa date, le plat mis compte comme mangé
+      vrai(!(await ouvrir('pdj')), 'pas de tuile du petit-déjeuner');
+      vrai(await attendre(`!!document.querySelector('.carte-plat .cp-corriger')`, 5000) >= 0, 'pas de « Changer ce plat » sur la carte');
+      const actions = await B.js(`[...document.querySelectorAll('.carte-plat [data-action]')].map(b => b.dataset.action + ':' + (b.dataset.semaine || ''))`);
+      vrai(['changer', 'ajusterJour', 'retirerRepas'].every(a => actions.includes(`${a}:${p.k}`)), `boutons de la carte : ${actions.join(', ')}`);
+      await B.js(`document.querySelector('.carte-plat [data-action=changer]').click()`);
+      vrai(await attendre(`!!document.querySelector('#rpListe .rp-plat[data-plat]')`, 8000) >= 0, 'la liste des plats ne s\'ouvre pas');
+      const jourDuMois = String(Number(p.date.slice(8)));
+      vrai(new RegExp(`\\b${jourDuMois}\\b`).test(await B.js(`document.querySelector('.rp-sur').textContent`)), 'la liste ne dit pas la date du jour');
+      const mis = await B.js(`(() => { const b = document.querySelector('#rpListe .rp-plat[data-plat]'); b.click(); return b.dataset.plat; })()`);
+      const a1 = await confirmer();
+      vrai(new RegExp(`\\b${jourDuMois}\\b`).test(a1.sur), `l'aperçu ne dit pas la date : ${a1.sur}`);
+      vrai(/Changement enregistré/.test(a1.toast), `pas enregistré : ${a1.toast}`);
+      vrai(await B.js(`${jourJ}.repas.some(x => x.moment === 'pdj' && x.id === ${JSON.stringify(mis)})`), 'le plat mis n\'est pas dans l\'historique');
+      vrai(await B.js(`!!(E.passees[${-1 - p.k}].prepares || {})['2|' + ${JSON.stringify(mis)}]`), 'le plat mis ne compte pas comme mangé');
+      // 2. Un repas oublié : la case « Ajouter un repas » de ce jour, un de tes plats, au menu de ce jour-là
+      await aller('#/historique');
+      vrai(!(await B.js(`(() => { const a = document.querySelector('.jour-histo a.repas[data-date=${D}]'); if (!a) return 'pas de jour';
+        a.closest('details').open = true; const t = a.closest('.exos').querySelector('.ajout-tuile[data-action=noterRepas]');
+        if (!t) return 'pas de case « Ajouter un repas »'; t.click(); return ''; })()`)), 'pas de case « Ajouter un repas » dans ce jour');
+      vrai(await attendre(`!!document.getElementById('nrTexte')`, 5000) >= 0, 'la fenêtre d\'ajout ne s\'ouvre pas');
+      await B.js(`(() => { const t = document.getElementById('nrTexte'); t.value = ${JSON.stringify(p.nomOubli)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      vrai(await attendre(`!!document.querySelector('#nrPlats [data-plat-connu=${JSON.stringify(p.oubli)}]')`, 8000) >= 0, 'le plat ne se retrouve pas');
+      await B.js(`document.querySelector('#nrPlats [data-plat-connu=${JSON.stringify(p.oubli)}]').click()`);
+      const a2 = await confirmer();
+      vrai(/Changement enregistré/.test(a2.toast), `oubli pas enregistré : ${a2.toast}`);
+      vrai(await B.js(`${jourJ}.repas.some(x => x.id === ${JSON.stringify(p.oubli)})`), 'le plat oublié n\'est pas dans l\'historique');
+      // 3. « Je ne l'ai pas mangé » : le dîner s'en va
+      await aller('#/historique');
+      vrai(!(await ouvrir('din')), 'pas de tuile du dîner');
+      vrai(await attendre(`!!document.querySelector('.carte-plat [data-action=retirerRepas]')`, 5000) >= 0, 'pas de « Je ne l\'ai pas mangé »');
+      await B.js(`document.querySelector('.carte-plat [data-action=retirerRepas]').click()`);
+      const a3 = await confirmer();
+      vrai(/Changement enregistré/.test(a3.toast), `retrait pas enregistré : ${a3.toast}`);
+      vrai(await B.js(`!${jourJ}.repas.some(x => x.moment === 'din')`), 'le dîner est encore là');
+      vrai(await B.js(`${jourJ}.kcal`) > 0, 'la journée n\'a plus de calories');
+      vrai(await debordement() <= 0, 'la page déborde');
+    } finally {
+      await B.js(`(async () => { const avant = window.__histoAvant;
+        await envoyer({ type: "fichiers", fichiers: [{ nom: "historique.json", contenu: avant || JSON.stringify({ semaines: [], notes: [], gouts: {} }) }] });
+        await sauver(avant ? [{ nom: "historique.json", texte: avant }] : [{ nom: "historique.json", retire: true }]);
+        await appel("/api/etat"); rendre(); return true; })()`);
+    }
+  });
+
   await test('Eau : le bouton se coche et tient après rechargement', async () => {
     await aller('#/semaine');
     vrai(await attendre(`document.getElementById('eauCheck')`, 10000) >= 0, 'pas de bouton d\'eau');

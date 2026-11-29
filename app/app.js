@@ -483,7 +483,8 @@ const dateFamille = (k, n) => { const s = k === (E.mois ? E.mois.rang : 0) ? E.s
   return s && s.debut ? new Date(new Date(s.debut + "T12:00").getTime() + n * 864e5).toISOString().slice(0, 10) : ""; };
 // « Pour qui ? » dans la même fenêtre (Taha, 28/11/2026) : en famille, « Seulement moi » et « Toute la famille »
 // remplacent le bouton qui valide, au lieu d'une seconde fenêtre. Le premier (touche Entrée) reste « Seulement moi ».
-const quiIci = date => enFamille() && !!date;
+// Pas pour un jour d'une semaine finie : chacun corrige son historique.
+const quiIci = date => enFamille() && !!date && !(semainePourDate(date) && semainePassee(semainePourDate(date).k));
 const QUI_AIDE = `<p class="petit discret ap-qui">Pour qui ? Chacun garde ses quantités.</p>`;
 const boutonsQui = () => `<button class="bouton second" type="submit" data-qui="moi">Seulement moi</button><button class="bouton" type="submit" data-qui="tous">Toute la famille</button>`;
 function quiChoisi(bouton, date, moments) {
@@ -1073,7 +1074,25 @@ function selecteurDeSemaine(vue) {
   </nav>`;
 }
 /* ------------------------------------------------------------ changer un plat, copier un jour */
-function planDe(k) { return E.mois ? E.mois.semaines[k] : E.semaine; }
+// k < 0 : une semaine finie de l'historique (E.passees[-1 - k], Taha, 29/11/2026 : « changer un plat dans l'historique ou
+// ajouter un plat oublié »).
+function planDe(k) { return k < 0 ? (E.passees || [])[-1 - k] : E.mois ? E.mois.semaines[k] : E.semaine; }
+// Une semaine finie (archivée, ou passée dans le mois) : ses jours se corrigent par leur date (le moteur retrouve la
+// semaine qui les montre, modifier_jour_passe) ; le jour se nomme par sa date, pas seulement « Mercredi ».
+const semainePassee = k => k < 0 || !!(E.mois && k < E.mois.rang);
+const parDate = (k, n) => semainePassee(k) && planDe(k) ? { date: dateDuPlan(planDe(k), n) } : {};
+const nomJourDe = (k, n) => semainePassee(k) && planDe(k) ? dateLongueCourte(dateDuPlan(planDe(k), n)).replace(/^./, c => c.toUpperCase())
+  : planDe(k).jours[n].jour;
+// Le plat d'un repas d'un jour (pdj, dej, din, col0…), ou rien.
+const platAuMoment = (j, m) => !j ? null : m === "pdj" ? j.pdj : m === "dej" ? j.dej : m === "din" ? j.din
+  : /^col\d+$/.test(m) ? (j.collations || [])[Number(m.slice(3))] : null;
+// Un plat d'un jour passé, vu dans l'historique : { k, n, moment } pour le changer, régler ses ingrédients ou dire qu'il
+// n'a pas été mangé (semaine finie comprise) ; null sinon.
+function jourACorriger(id, date, moment) {
+  if (!date || !E.journal_repas || date >= E.journal_repas.aujourdhui || !enSuivi()) return null;
+  const ici = semainePourDate(date);
+  return ici && platAuMoment(ici.s.jours[ici.n], moment || "") === id ? { k: ici.k, n: ici.n, moment } : null;
+}
 function ecartLisible(valeur, unite, bonSiPlus) {
   // « +16 g » ou « −30 kcal », avec un sens : mieux, moins bien, ou pareil.
   if (Math.abs(valeur) < 0.5) return `<span class="ecart pareil">= ${unite === "g" ? "mêmes protéines" : "mêmes calories"}</span>`;
@@ -1176,7 +1195,7 @@ function demanderChangement(k, n, moment) {
   const suite = moment === "din" && n < 6 && s.jours[n + 1].dej_reste ? `Le déjeuner de ${s.jours[n + 1].jour.toLowerCase()} changera aussi : c'est la seconde part de ce dîner.`
     : moment === "dej" && j.dej_reste ? "Ce déjeuner ne sera plus le reste de la veille : il se cuisinera à midi." : "";
   d.innerHTML = `<div class="feuille rp">
-    <div class="rp-tete"><div><p class="rp-sur">${esc(j.jour)} · ${nomRepas}</p>
+    <div class="rp-tete"><div><p class="rp-sur">${esc(nomJourDe(k, n))} · ${nomRepas}</p>
       <h2 id="dialogueTitre">${nouvelle ? "Ajouter une collation" : sansRepas ? `Choisir ${leRepas}` : `Remplacer ${leRepas}`}</h2></div>
       <button type="button" class="rp-fermer" data-fermer aria-label="Fermer">${icone("x")}</button></div>
     ${sansRepas ? "" : `<div class="rp-actuel">${photo(actuel, 120, "carre")}<div><b>${esc(actuel.nom)}</b>
@@ -1318,7 +1337,7 @@ async function apercuChangement(k, operation, titre, retour) {
   let rep;
   try {
     const r = await fetch("/api/semaine/modifier", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ operation, semaine: k, apercu: true }) });
+      body: JSON.stringify({ operation, semaine: k, apercu: true, ...parDate(k, operation.jour) }) });
     rep = await r.json();
     if (!r.ok) { dire(rep.erreur || "L'appli a refusé."); return; }
   } catch (e) { dire("L'appli ne répond pas."); return; }
@@ -1366,9 +1385,9 @@ async function apercuChangement(k, operation, titre, retour) {
       : `<p class="ap-note">Calories et protéines ne changent pas.</p>`;
   };
   const macrosChoisi = f => `<b>${nombre(Math.round(choisi.kcal * tChoisi * f))}</b> kcal · <b>${nombre(Math.round(choisi.prot * tChoisi * f))} g</b> prot.`;
-  const dateQui = ["changer", "ajouter", "retirer"].includes(operation.type) && enFamille() ? dateFamille(k, operation.jour) : "";
+  const dateQui = ["changer", "ajouter", "retirer"].includes(operation.type) && enFamille() && !semainePassee(k) ? dateFamille(k, operation.jour) : "";
   d.innerHTML = `<form class="feuille ap" method="dialog" novalidate>
-    <div class="ap-tete">${choisi ? photo(choisi, 120, "carre") : ""}<div><p class="ap-sur">${esc(planDe(k).jours[operation.jour].jour)}</p>
+    <div class="ap-tete">${choisi ? photo(choisi, 120, "carre") : ""}<div><p class="ap-sur">${esc(nomJourDe(k, operation.jour))}</p>
       <h2 id="dialogueTitre" tabindex="-1" autofocus>${esc(titre)}</h2></div></div>
     ${choisi ? `<div class="ap-choisi"><div class="ap-ligne"><span class="chiffres ap-macros" id="apMacros">${macrosChoisi(1)}</span>
         <span class="ap-pas"><button type="button" data-ap-fois="-0.5" aria-label="Moins" disabled>−</button><b class="chiffres" id="apFois">×1</b>
@@ -1432,7 +1451,7 @@ async function apercuChangement(k, operation, titre, retour) {
     const supplements = [...d.querySelectorAll("[name=supplement]:checked")].map(i => i.value);
     d.close("oui");
     const qui = quiChoisi(ev.submitter || d.querySelector("[type=submit]"), dateQui, momentsTouches(operation));
-    const fini = agir("/api/semaine/modifier", { operation, semaine: k, confirme: true, supplements, ...qui }, choisi && fois !== 1 ? "" : "Changement enregistré.");
+    const fini = agir("/api/semaine/modifier", { operation, semaine: k, confirme: true, supplements, ...qui, ...parDate(k, operation.jour) }, choisi && fois !== 1 ? "" : "Changement enregistré.");
     if (choisi && fois !== 1) fini.then(ok => {
       // Puis la quantité choisie, sur le plat tel qu'il est maintenant au menu (une copie « (2) » si le plat y était déjà).
       const jn = ok && planDe(k) && planDe(k).jours[operation.jour], m = operation.moment || "";
@@ -1441,7 +1460,7 @@ async function apercuChangement(k, operation, titre, retour) {
         : operation.type === "changer" && m.startsWith("col") ? jn.collations[Number(m.slice(3))] : jn.collations[jn.collations.length - 1];
       const r = recette(id) || choisi, quantites = {};
       for (const i of r.ing || []) if (i.u !== "qs") quantites[i.n] = Math.round(i.q * fois * 100) / 100;
-      agir("/api/semaine/modifier", { operation: { type: "ajuster", jour: operation.jour, plat: id, quantites }, semaine: k, confirme: true },
+      agir("/api/semaine/modifier", { operation: { type: "ajuster", jour: operation.jour, plat: id, quantites }, semaine: k, confirme: true, ...parDate(k, operation.jour) },
         `Changement enregistré, quantité ×${virgule(fois)}.`);
     });
   });
@@ -1943,7 +1962,7 @@ async function demanderAjustement(id, quantites = null, jour = null) {
   const d = $("dialogue");
   let a;
   try {
-    const r = await fetch("/api/recette/ajuster", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plat: id, quantites, apercu: true, ...(jour ? { jour: jour.n, semaine: jour.k } : {}) }) });
+    const r = await fetch("/api/recette/ajuster", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plat: id, quantites, apercu: true, ...(jour ? { jour: jour.n, semaine: jour.k, ...parDate(jour.k, jour.n) } : {}) }) });
     const rep = await r.json();
     if (!r.ok) return dire(rep.erreur || "L'appli a refusé.");
     a = rep.ajustement;
@@ -1974,7 +1993,7 @@ async function demanderAjustement(id, quantites = null, jour = null) {
   const sansAccents = x => String(x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe").trim();
   d.innerHTML = `<form class="feuille aj-form" novalidate>
     <h2 id="dialogueTitre">${jour ? "Modifier les ingrédients" : `Ajuster « ${esc(a.nom)} »`}</h2>
-    ${jour ? `<p class="petit discret" style="margin:-4px 0 12px">« ${esc(a.nom)} », ${planDe(jour.k).jours[jour.n].jour.toLowerCase()} seulement.</p>` : ""}
+    ${jour ? `<p class="petit discret" style="margin:-4px 0 12px">« ${esc(a.nom)} », ${esc(nomJourDe(jour.k, jour.n).toLowerCase())} seulement.</p>` : ""}
     ${jour ? "" : `<p class="petit discret" style="margin:-4px 0 12px">Pour tous les jours où ce plat est au menu.</p>`}
     ${jour ? `<div class="aj-jour" role="status">${tuileJour("Calories du jour", "kcal", "kcal")}${tuileJour("Protéines du jour", "prot", "g")}</div>` : ""}
     <div class="cp-chiffres aj-chiffres" role="status">${ligne("kcal", "kcal", "kcal", null)}${ligne("prot.", "prot", "g", true)}${ligne("gluc.", "gluc", "g", null)}${ligne("lip.", "lip", "g", null)}</div>
@@ -2121,8 +2140,8 @@ async function demanderAjustement(id, quantites = null, jour = null) {
   d.querySelector("form").addEventListener("submit", async ev => {
     ev.preventDefault(); ev.stopPropagation();
     d.close("oui");
-    if (jour) return agir("/api/semaine/modifier", { operation: { type: "ajuster", jour: jour.n, plat: id, quantites: actuel }, semaine: jour.k, confirme: true },
-      `« ${a.nom} » modifié pour ${planDe(jour.k).jours[jour.n].jour.toLowerCase()}.`);
+    if (jour) return agir("/api/semaine/modifier", { operation: { type: "ajuster", jour: jour.n, plat: id, quantites: actuel }, semaine: jour.k, confirme: true, ...parDate(jour.k, jour.n) },
+      `« ${a.nom} » modifié pour ${nomJourDe(jour.k, jour.n).toLowerCase()}.`);
     agir("/api/recette/ajuster", { plat: id, quantites: actuel, apercu: false }, change ? "Quantités enregistrées : semaines et courses recalculées." : "Recette d'origine remise.");
   });
   if (!d.open) d.showModal();
@@ -2208,6 +2227,10 @@ function ficheRapide(id, ctx, depuis, vu = null) {
   const tIng = ctx ? t : dj ? dj.facteur : vu && rIng.kcal ? vu.kcal / rIng.kcal : 1;
   const placeVu = vu ? ((vu.moment || "").startsWith("col") ? (xVu && xVu.au_repas) || "col" : vu.moment || "") : "";
   const ceJour = vu && vu.date ? `?date=${vu.date}&moment=${encodeURIComponent(vu.moment || "")}` : "";
+  // Un jour passé, vu dans l'historique (Taha, 29/11/2026 : « pouvoir changer un plat dans l'historique ») : changer le
+  // plat, ses ingrédients ce jour-là, ou dire qu'il n'a pas été mangé. Le jour se retrouve dans sa semaine, même finie
+  // (semainePourDate : E.passees) ; un jour de la semaine en cours passe par le chemin habituel.
+  const corr = !ctx && vu ? jourACorriger(id, vu.date, vu.moment) : null;
   fermerCarte(true);
   const fond = document.createElement("div");
   fond.className = "carte-fond";
@@ -2228,7 +2251,7 @@ function ficheRapide(id, ctx, depuis, vu = null) {
       <p class="petit discret cp-info">${[vu ? "Ce que tu as mangé ce jour-là" : ctx ? (t !== 1 ? `Assiette à ${nombre(Math.round(t * 100))} % de la recette` : "Recette telle quelle") : "Une portion",
         r0.temps ? `${r0.temps} min` : "", r.ajusteeCeJour ? "ajustée ce jour" : ""].filter(Boolean).join(" · ")}</p>
       ${vu && (rIng.changements || []).length ? `<p class="petit cp-ce-jour">Ce jour-là : ${esc(rIng.changements.join(" ; "))}.</p>` : ""}
-      ${(rIng.ing || []).length && !(ctx && enSuivi()) ? `<details class="cp-ingredients"${vu ? " open" : ""}><summary>Ingrédients${icone("caret-right")}</summary>
+      ${(rIng.ing || []).length && !(ctx && enSuivi()) ? `<details class="cp-ingredients"${vu && !corr ? " open" : ""}><summary>Ingrédients${icone("caret-right")}</summary>
         <div class="cp-ing-liste">${listeIngredients(rIng, tIng)}</div></details>` : ""}
       ${ctx && enSuivi() ? `<div class="cp-mange">${courante && ctx.n <= rangDuJour(s)
           ? `<button class="bouton${mange ? " second" : ""}" data-action="manger" data-jour="${ctx.n}" data-plat="${id}" data-annuler="${mange ? 1 : 0}">${icone("check")}${mange ? "Pas encore mangé" : "J'ai mangé"}</button>` : ""}
@@ -2244,6 +2267,11 @@ function ficheRapide(id, ctx, depuis, vu = null) {
           <span><b>Modifier les ingrédients</b><small>Retirer, ajouter, changer, pour ce jour</small></span>${icone("caret-right")}</button>` : ""}
       </div>` : ctx ? "" : `${estRepas(r0) && !vu ? `<div class="cp-choix"><button type="button" data-action="ajuster" data-plat="${id}">${icone("sliders-horizontal")}
           <span><b>${r0.ajustee ? "Recette ajustée : modifier" : "Ajuster la recette"}</b><small>Les quantités, pour tous les jours</small></span>${icone("caret-right")}</button></div>` : ""}
+        ${corr ? `<div class="cp-choix cp-corriger">
+          <button type="button" data-action="changer" data-semaine="${corr.k}" data-jour="${corr.n}" data-moment="${esc(corr.moment)}">${icone("swap")}
+            <span><b>Changer ce plat</b><small>Ce que tu as vraiment mangé ce jour-là</small></span>${icone("caret-right")}</button>
+          <button type="button" data-action="ajusterJour" data-semaine="${corr.k}" data-jour="${corr.n}" data-plat="${id}">${icone("notebook")}
+            <span><b>Modifier les ingrédients</b><small>Retirer, ajouter, changer, pour ce jour-là</small></span>${icone("caret-right")}</button></div>` : ""}
         <div class="cp-avis">${boutonsGout(r0)}</div>
         ${estRepas(r0) && !vu ? `<p class="cp-equilibrer"><button type="button" class="bouton sobre cp-retirer" data-action="retirerPlat" data-plat="${id}">${icone("poubelle")}Retirer ce plat</button></p>` : ""}`}
       ${r0.cache ? `<div class="cp-choix cp-garder"><button type="button" data-action="garderPlat" data-plat="${id}">${icone("plus")}
@@ -2255,6 +2283,7 @@ function ficheRapide(id, ctx, depuis, vu = null) {
         const chaque = { pdj: "matin", dej: "midi", din: "soir" }[ctx && ctx.moment];
         // « Retirer ce repas » : petit bouton discret comme « Équilibrer », au-dessus de lui (Taha, 21/11/2026).
         const boutons = [libre ? `<button type="button" class="bouton sobre" data-action="retirerRepas" data-semaine="${ctx.k}" data-jour="${ctx.n}" data-moment="${ctx.moment}" data-plat="${id}">${icone("x")}Retirer ce repas</button><span class="cp-saut" aria-hidden="true"></span>` : "",
+          corr ? `<button type="button" class="bouton sobre" data-action="retirerRepas" data-semaine="${corr.k}" data-jour="${corr.n}" data-moment="${esc(corr.moment)}" data-plat="${id}">${icone("x")}Je ne l'ai pas mangé</button>` : "",
           reg ? `<button type="button" class="bouton sobre" data-action="reequilibrer" data-semaine="${ctx.k}" data-jour="${ctx.n}" data-moment="${ctx.moment}" data-plat="${id}">${icone("sliders-horizontal")}Équilibrer pour la journée</button>` : "",
           fixable ? `<button type="button" class="bouton sobre" data-action="fixer" data-plat="${id}" data-moment="${ctx.moment}" data-fixe="${fixe ? 0 : 1}" title="${fixe ? "Il reste prévu, mais n'est plus imposé chaque jour" : `Il revient chaque ${chaque || "jour, en collation"}, toujours une portion`}">${icone("lock-simple")}${fixe ? "Ne plus fixer" : "Fixer ce plat"}</button>` : ""].filter(Boolean);
         return boutons.length ? `<p class="cp-equilibrer">${boutons.join("")}</p>` : ""; })()}
@@ -2350,6 +2379,7 @@ function vuePlat({ arg, params }) {
   const f = r.filtres || { regimes: [], atouts: [] };
   const labels = [r.perso ? "Mon plat" : "", r.ajustee ? "Quantités ajustées" : "", ...f.regimes, ...f.atouts, f.origine, f.genre].filter((t, i, tous) => t && tous.indexOf(t) === i);
   const entame = s && Object.keys(s.prepares || {}).some(k => k.endsWith("|" + arg));
+  const corr = params && params.has("date") ? jourACorriger(arg, params.get("date"), params.get("moment") || "") : null;   // l'historique
   barre("");
   return `<a class="retour" href="#/semaine">${icone("caret-left")}Semaine</a>
   <article class="fiche">
@@ -2374,7 +2404,10 @@ function vuePlat({ arg, params }) {
     ${estRepas(r) ? `<section aria-labelledby="tAvis"><h2 id="tAvis" style="margin-bottom:12px">Ton avis</h2>${boutonsGout(r)}</section>` : ""}
     <div class="actions">
       <a class="bouton" href="#/cuisine/${r.id}${ceJour}">Voir la recette</a>
-      ${estRepas(r) ? `<button class="bouton second" data-action="ajuster" data-plat="${r.id}">${icone("sliders-horizontal")}Ajuster ou changer les ingrédients</button>` : ""}
+      ${corr ? `<button class="bouton second" data-action="changer" data-semaine="${corr.k}" data-jour="${corr.n}" data-moment="${esc(corr.moment)}">${icone("swap")}Changer ce plat</button>
+        <button class="bouton second" data-action="ajusterJour" data-semaine="${corr.k}" data-jour="${corr.n}" data-plat="${r.id}">${icone("notebook")}Modifier les ingrédients ce jour-là</button>
+        <button class="bouton sobre" data-action="retirerRepas" data-semaine="${corr.k}" data-jour="${corr.n}" data-moment="${esc(corr.moment)}" data-plat="${r.id}">${icone("x")}Je ne l'ai pas mangé</button>` : ""}
+      ${estRepas(r) && !corr ? `<button class="bouton second" data-action="ajuster" data-plat="${r.id}">${icone("sliders-horizontal")}Ajuster ou changer les ingrédients</button>` : ""}
       ${choix && estRepas(r) && !entame ? `<button class="bouton second" data-action="ecarter" data-plat="${r.id}">Écarter ce plat</button>` : ""}
       ${r.cache ? `<button class="bouton second" data-action="garderPlat" data-plat="${r.id}">${icone("plus")}Ajouter à mes plats</button>` : ""}
       ${r.perso && !choix ? `<button class="bouton sobre" data-action="supprimerPlat" data-plat="${r.id}">${icone("x")}Supprimer mon plat</button>` : ""}
@@ -4013,7 +4046,16 @@ function semainePourDate(date) {
     const n = Math.round((new Date(date + "T12:00") - new Date(s.debut + "T12:00")) / 864e5);
     if (n >= 0 && n < 7) return { s, k, n };
   }
-  return null;
+  // Puis les semaines finies de l'historique (k < 0), dans l'ordre du moteur : la première qui a ce jour, sauf s'il y
+  // est retiré (_jour_passe).
+  let premier = null;
+  for (const [i, s] of (E.passees || []).entries()) {
+    const n = Math.round((new Date(date + "T12:00") - new Date(s.debut + "T12:00")) / 864e5);
+    if (n < 0 || n >= (s.jours || []).length) continue;
+    if (!s.jours[n].retire) return { s, k: -1 - i, n };
+    premier = premier || { s, k: -1 - i, n };
+  }
+  return premier;
 }
 function vueJourSuivi(params) {
   // Mode flemmard : aujourd'hui et demain, les plats prévus (changer, rééquilibrer, photos, repas fixes)
@@ -4031,7 +4073,7 @@ function vueJourSuivi(params) {
   // Aujourd'hui, la barre illustre aussi ce qui est déjà mangé ; les chiffres restent ceux du prévu (Taha, 20/11/2026).
   const mangeJour = dec === 0 && E.avancement ? E.avancement.jour : null;
   const o = J.objectif, r = j.reste || {}, ici = semainePourDate(date);
-  const m = E.mois, courante = ici && (!m || ici.k === m.rang);
+  const m = E.mois, courante = ici && ici.k >= 0 && (!m || ici.k === m.rang);
   const reste = r.kcal > 0 ? `Il te reste <b>${nombre(r.kcal)} kcal</b>${r.prot > 0 ? ` et <b>${nombre(r.prot)} g de protéines</b>` : ", protéines atteintes"}.`
     : `Objectif de calories atteint${r.kcal < -100 ? ` (+${nombre(-r.kcal)} kcal)` : ""}${r.prot > 0 ? `, il manque ${nombre(r.prot)} g de protéines` : ""}.`;
   const jp = ici ? ici.s.jours[ici.n] : null;
@@ -4089,7 +4131,7 @@ function vueJourSuivi(params) {
       return `<div class="eau" title="${esc(E.eau.selon)}">${icone("goutte")}<span class="eau-txt">Eau <small class="chiffres">${virgule(E.eau.litres)} L</small></span>
         <button type="button" class="eau-check" id="eauCheck" data-date="${date}" aria-pressed="${fait}" aria-label="${virgule(E.eau.litres)} L d'eau bus aujourd'hui">${icone("check")}</button></div>`; })() : ""}
     ${o.gluc || o.lip ? `<p class="petit discret chiffres" style="margin:-4px 0 12px">Glucides ${nombre(Math.round(j.gluc || 0))}${o.gluc ? ` / ${nombre(o.gluc)}` : ""} g · Lipides ${nombre(Math.round(j.lip || 0))}${o.lip ? ` / ${nombre(o.lip)}` : ""} g</p>` : ""}
-    ${ici && (!m || ici.k >= m.rang) ? `<section class="m-repas grille-plats" aria-label="Les plats prévus">${repasDuJour(ici.s, ici.k, ici.n, true, true, false, true, tuileAjout)}</section>`
+    ${ici && !semainePassee(ici.k) ? `<section class="m-repas grille-plats" aria-label="Les plats prévus">${repasDuJour(ici.s, ici.k, ici.n, true, true, false, true, tuileAjout)}</section>`
       : dec < 0 && (j.repas || []).length ? `<section class="grille-plats histo-plats" aria-label="Les plats de ce jour"><div class="exos">${j.repas.map(x => platDHistorique(x, date)).join("")}${tuileAjout}</div></section>`
       : `${dec < 0 ? `<div class="dujour"><strong>Pas de menu ce jour-là.</strong> Ajoute ce que tu as mangé.</div>`
       : `<div class="dujour"><strong>Pas de menu prévu ce jour-là.</strong> Note ce que tu manges, ou compose la suite.
@@ -4163,6 +4205,9 @@ function mangerAujourdhui(id, moment, date = "", momentVu = "") {
 }
 const calVitamines = { ouvert: false, mois: "", date: "" };      // le calendrier des Vitamines, ouvert ou non
 const eauCochee = date => !!(E.eau && ((E.eau.bu || {})[date] || 0) >= E.eau.litres - 0.001);
+// Un repas oublié ce jour-là (Taha, 29/11/2026) : la même case que « Ajouter un repas » sur l'écran Jour ; il va au menu de
+// ce jour, même d'une semaine finie, et compte comme mangé.
+const tuileOubli = date => `<button type="button" class="exo ajout-tuile" data-action="noterRepas" data-date="${date}" aria-label="Ajouter un repas oublié ce jour-là : un de tes plats, une description, une photo ou un ticket"><span class="at-rond">${icone("plus")}</span><b>Ajouter un repas</b><small>Un oubli ce <span style="white-space:nowrap">jour-là</span></small></button>`;
 function vueHistorique() {
   barre("");
   const J = E.journal_repas, o = J.objectif;
@@ -4177,9 +4222,8 @@ function vueHistorique() {
         ${E.eau ? `<small class="histo-eau${eauCochee(j.date) ? " coche" : ""}">${icone("goutte")}${virgule((E.eau.bu || {})[j.date] || 0)} L${eauCochee(j.date) ? ` ${icone("check")}` : " · pas coché"}</small>` : ""}</span>
         <span class="chiffres histo-chiffres"><span>${nombre(Math.round(j.kcal))} kcal <i class="mini-piste"><i style="width:${pct(j.kcal, o.kcal)}%"></i></i></span>
           <span>${nombre(Math.round(j.prot))} g <i class="mini-piste"><i style="width:${pct(j.prot, o.prot)}%"></i></i></span></span>${icone("caret-right")}</summary>
-      ${(j.repas || []).length ? `<section class="grille-plats histo-plats" aria-label="Les plats de ce jour"><div class="exos">${j.repas.map(x => platDHistorique(x, j.date)).join("")}</div></section>` : ""}
+      <section class="grille-plats histo-plats" aria-label="Les plats de ce jour"><div class="exos">${(j.repas || []).map(x => platDHistorique(x, j.date)).join("")}${tuileOubli(j.date)}</div></section>
       ${j.entrees.length ? `<div class="liste-notes" style="margin-top:8px">${j.entrees.map(ligneRepasNote).join("")}</div>` : ""}
-      <p class="actions" style="margin-top:8px"><button class="bouton sobre" data-action="noterRepas" data-date="${j.date}">${icone("cooking-pot")}Ajouter un repas ce jour-là</button></p>
     </details>`).join("")}</div>` : `<p class="discret">Rien pour l'instant : les jours apparaissent ici dès que tu notes tes repas.</p>`}`;
 }
 async function photoReduite(fichier, max = 1600) {
@@ -5612,7 +5656,8 @@ const ACTIONS = {
     for (const i of r.ing) if (i.u !== "qs") quantites[i.n] = Math.round((typeof aj[i.n] === "number" ? aj[i.n] : i.q) * facteur * 100) / 100;
     for (const [n, q] of Object.entries(aj)) if (!(n in quantites) && typeof q === "number") quantites[n] = Math.round(q * facteur * 100) / 100;
     fermerCarte(true);
-    agir("/api/semaine/modifier", { operation: { type: "ajuster", jour: Number(b.dataset.jour), plat: r.id, quantites }, semaine: Number(b.dataset.semaine), confirme: true },
+    agir("/api/semaine/modifier", { operation: { type: "ajuster", jour: Number(b.dataset.jour), plat: r.id, quantites }, semaine: Number(b.dataset.semaine), confirme: true,
+      ...parDate(Number(b.dataset.semaine), Number(b.dataset.jour)) },
       `« ${r.nom} » : ×${virgule(fois)}.`);
   },
   manger: b => { const r = recette(b.dataset.plat), annuler = b.dataset.annuler === "1";
