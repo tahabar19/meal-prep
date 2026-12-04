@@ -986,6 +986,8 @@ try {
     vrai(await attendre(`!!document.querySelector('.miroir-bulle')`, 60000) >= 0, 'aucune bulle de consigne avec la voix coupée');
     vrai(await B.js(`document.querySelector('.miroir-voix').textContent === 'Bulles' && getComputedStyle(document.querySelector('.miroir video')).objectFit === 'contain'`),
       'bouton « Bulles » ou image entière (sans zoom) absents');
+    vrai(await B.js(`!!document.querySelector('.miroir-modele canvas')`), 'pas de forme à reproduire en haut à droite');
+    await B.photo('silhouette-gabarit');
     const consigne = await B.js(`document.querySelector('.miroir-consigne').textContent`);
     vrai(!/pieds|en entier/i.test(consigne), 'consigne encore pour le corps entier : ' + consigne);
     vrai(await attendre(`window.__res !== undefined || !document.querySelector('.miroir-prendre').hidden`, 60000) >= 0, 'ni prise ni « Prendre quand même »');
