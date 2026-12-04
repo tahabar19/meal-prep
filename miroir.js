@@ -19,7 +19,7 @@ const Miroir = (() => {
   const MODELE = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
   const RAFALE = 7;                     // images mesurées à la prise (médiane : moins de bruit)
   const TENUE_MS = 700;                 // la bonne pose tenue ce temps-là avant de demander de souffler
-  const SOUFFLE_MS = 3000;              // Taha, 04/12/2026 : « demande de faire zafir (souffler), ventre vide, puis la photo »
+  const SOUFFLE_MS = 3000;              // Taha, 04/12/2026 : « zafir », puis « pas souffler tout l'air mais le faire rentrer » : inspirer
   const TETE = 0.105;                   // oreilles → épaules, en part de la hauteur de la personne
   const NOMBRIL = 2.1;                  // épaules → nombril, en unités oreilles → épaules
   const CADRE = "nombril";              // marque des références prises ainsi (les anciennes allaient aux pieds)
@@ -546,9 +546,11 @@ const Miroir = (() => {
               rafale.points = p.map((q) => [arrondi(q.x, 4), arrondi(q.y, 4), arrondi(q.z, 4), arrondi(q.visibility ?? 1, 2)]);
               rafale.contour = contour(m, w, h, corps(p, w, h));
               rafale.reperes = reperes(p, w, h, e.inclinaison);
-              const toile = document.createElement("canvas"); toile.width = w; toile.height = h;
-              toile.getContext("2d").drawImage(im.src, 0, 0, w, h);
-              rafale.photo = await new Promise((r) => toile.toBlob(r, "image/jpeg", 0.86));
+              // la photo gardée : 1280 px au plus grand côté (≈ 200 Ko au lieu de 500 : 90 jours de photos restent légers)
+              const red = Math.min(1, 1280 / Math.max(w, h)), toile = document.createElement("canvas");
+              toile.width = Math.round(w * red); toile.height = Math.round(h * red);
+              toile.getContext("2d").drawImage(im.src, 0, 0, toile.width, toile.height);
+              rafale.photo = await new Promise((r) => toile.toBlob(r, "image/jpeg", 0.84));
             }
           } else if (!ok) { rafale = null; okDepuis = 0; }               // il a bougé : on recommence
         }
@@ -570,14 +572,14 @@ const Miroir = (() => {
           montrer(vu.texte, c.score);
           dire(e, vu.texte);
           if (c.ok) { if (!okDepuis) okDepuis = t; dernierOk = t; } else okDepuis = 0;
-          // la pose est bonne : « souffle tout l'air » (compte à rebours sur l'anneau), puis la rafale, ventre vide ; si la
+          // la pose est bonne : « inspire à fond » (compte à rebours sur l'anneau), puis la rafale ; si la
           // pose se perd pendant ce temps, on recommence
           if (souffle && !c.ok && !forcer && t - dernierOk > 600) { souffle = 0; }
-          if (!souffle && ((okDepuis && t - okDepuis > TENUE_MS) || forcer)) { souffle = t; dire(e, "Souffle tout l'air, ventre relâché", true, true); }
+          if (!souffle && ((okDepuis && t - okDepuis > TENUE_MS) || forcer)) { souffle = t; dire(e, "Inspire à fond et retiens ton souffle", true, true); }
           if (souffle) {
             const reste = Math.ceil((SOUFFLE_MS - (t - souffle)) / 1000);
             if (!c.ok && !forcer) okDepuis = 0;
-            montrer("Souffle tout l'air, ventre relâché…", 100); anneau.querySelector("span").textContent = String(Math.max(1, reste));
+            montrer("Inspire à fond et retiens ton souffle…", 100); anneau.querySelector("span").textContent = String(Math.max(1, reste));
             if (t - souffle >= SOUFFLE_MS) { rafale = { mesures: [], forcee: forcer && !c.ok }; forcer = false; souffle = 0; montrer("Ne bouge plus…", 100); }
           }
           prendre.hidden = !(t - debut > 25000 && p);
