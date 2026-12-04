@@ -4774,9 +4774,10 @@ async function prendreSilhouette({ premiere = false, taille } = {}) {
     const ref = premiere ? null : SILH.donnees.reference;
     if (ref && refAncienne(ref)) return silhouetteDebut();
     const tailleCm = premiere ? taille : ref.taille_cm;
-    const face = await Miroir.capturer({ vue: "face", reference: ref && ref.face, tailleCm, titre: "De face", etape: "1 sur 2" });
+    const apercu = async v => ref && ref[v] && ref[v].photo ? urlPhotoSilh(ref[v].photo).catch(() => null) : null;   // la photo à reproduire, en haut à droite
+    const face = await Miroir.capturer({ vue: "face", reference: ref && ref.face, tailleCm, titre: "De face", etape: "1 sur 2", apercu: await apercu("face") });
     if (!face) return;
-    const profil = await Miroir.capturer({ vue: "profil", reference: ref && ref.profil, tailleCm, titre: "De profil", etape: "2 sur 2 · tourne-toi d'un quart" });
+    const profil = await Miroir.capturer({ vue: "profil", reference: ref && ref.profil, tailleCm, titre: "De profil", etape: "2 sur 2 · tourne-toi d'un quart", apercu: await apercu("profil") });
     if (!profil) return;
     dire("Calcul de ta silhouette…");
     const date = isoDuJour(), heure = new Date().toTimeString().slice(0, 5).replace(":", "h");

@@ -2190,7 +2190,7 @@ body.miroir-ouvert{overflow:hidden}
 .miroir-titre small{font-size:.75rem;opacity:.75}
 .miroir-voix{flex:none;min-height:32px;padding:0 12px;border:1px solid rgba(255,255,255,.35);border-radius:var(--r-pilule);
   background:rgba(0,0,0,.35);color:#fff;font:inherit;font-size:.78rem;cursor:pointer}
-.miroir-voix[aria-pressed="false"]{opacity:.55;text-decoration:line-through}
+.miroir.bulles .miroir-consigne{visibility:hidden;min-height:0;height:0}
 .miroir-bas{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:10px;
   padding:22px 18px calc(18px + env(safe-area-inset-bottom,0px));background:linear-gradient(transparent,rgba(0,0,0,.72) 38%)}
 .miroir-anneau{position:relative;width:56px;height:56px}
@@ -2207,7 +2207,11 @@ body.miroir-ouvert{overflow:hidden}
 .miroir.flash .miroir-flash{animation:miroir-flash .45s ease-out}
 @keyframes miroir-flash{from{opacity:.85}to{opacity:0}}
 /* Voix coupée (04/12/2026) : la consigne descend en bulle, comme une notification */
-.miroir-bulles{position:absolute;left:10px;right:10px;top:calc(66px + env(safe-area-inset-top,0px));display:flex;justify-content:center;pointer-events:none;z-index:2}
+.miroir-modele{position:absolute;right:12px;top:calc(64px + env(safe-area-inset-top,0px));z-index:2;pointer-events:none}
+.miroir-modele img,.miroir-modele canvas{display:block;width:84px;height:auto;border-radius:12px;background:rgba(0,0,0,.55);
+  border:2px solid rgba(255,255,255,.85);box-shadow:0 4px 14px rgba(0,0,0,.4)}
+.miroir-modele canvas{padding:4px;box-sizing:content-box;width:auto}
+.miroir-bulles{position:absolute;left:10px;right:108px;top:calc(66px + env(safe-area-inset-top,0px));display:flex;justify-content:center;pointer-events:none;z-index:2}
 .miroir-bulle{display:flex;align-items:center;gap:10px;width:100%;max-width:420px;padding:11px 14px;border-radius:18px;
   background:rgba(30,30,34,.82);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 8px 24px rgba(0,0,0,.35);
   animation:miroir-bulle .3s cubic-bezier(.2,.9,.3,1.2)}

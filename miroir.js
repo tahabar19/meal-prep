@@ -259,10 +259,16 @@ const Miroir = (() => {
   // notification qui descend du haut de l'écran, avec une petite vibration.
   const VOIX_CLE = "mp-miroir-voix";
   const voixVoulue = () => { try { return localStorage.getItem(VOIX_CLE) !== "0"; } catch (x) { return true; } };
-  function dire(e, texte, ok) {
-    const parle = e.voix && "speechSynthesis" in window;
-    if (!texte || texte === e.dit || Date.now() - e.ditA < (parle ? 2500 : 1200)) return;
-    e.dit = texte; e.ditA = Date.now();
+  // Taha, 04/12/2026 : « le mec parle trop, ça énerve ». La voix ne dit une consigne que si elle tient depuis 2 s,
+  // au plus une phrase toutes les 7 s, jamais deux fois la même ; les bulles : 1 s et 1,5 s, et elles restent affichées. « C'est pris » passe toujours.
+  function dire(e, texte, ok, tout = false) {
+    const parle = e.voix && "speechSynthesis" in window, now = Date.now();
+    if (!texte) return;
+    if (!tout) {
+      if (texte !== e.cand) { e.cand = texte; e.candA = now; return; }
+      if (now - e.candA < (parle ? 2000 : 1000) || texte === e.dit || now - e.ditA < (parle ? 7000 : 1500)) return;
+    }
+    e.dit = texte; e.ditA = now;
     if (!parle) return bulle(e, texte, ok);
     try {
       speechSynthesis.cancel();
@@ -280,8 +286,7 @@ const Miroir = (() => {
     b.innerHTML = `<i aria-hidden="true"></i><div><b>${ok ? "C'est bon" : "Consigne"}</b><span></span></div>`;
     b.querySelector("span").textContent = texte;
     zone.appendChild(b);
-    clearTimeout(e.bulleT);
-    e.bulleT = setTimeout(() => { b.classList.add("part"); setTimeout(() => b.remove(), 250); }, 4000);
+
     try { navigator.vibrate && navigator.vibrate(ok ? [40, 60, 40] : 35); } catch (x) {}
   }
   // Image (coordonnées 0 à 1) → écran, comme la vidéo affichée en « contain » (toute l'image : ça ne zoome pas).
@@ -290,27 +295,55 @@ const Miroir = (() => {
     const k = Math.min(cw / vw, ch / vh), ox = (cw - vw * k) / 2, oy = (ch - vh * k) / 2;
     return (x, y) => [ox + x * vw * k, oy + y * vh * k];
   }
-  function dessiner(e, p, ref, ok) {
+  // La forme à reproduire, la première fois (pas encore de référence) : un buste dessiné, de la tête au nombril, à la
+  // place visée par les consignes (milieu, épaules à 40 % de la hauteur, unité T = 1/5 de l'image). Unités : T, depuis
+  // le milieu des épaules. Côté droit (face) : le gauche est son reflet.
+  const BUSTE_FACE = [[0.28, -0.5], [0.3, -0.15], [0.75, 0], [1.1, 0.12], [1.25, 0.4], [1.35, 1], [1.42, 1.8], [1.2, 1.86], [1.02, 1.1],
+    [0.95, 0.75], [0.9, 1.2], [0.82, 1.9], [0.85, 2.55]];
+  const BUSTE_PROFIL = [[0.18, -0.45], [0.25, -0.1], [0.6, 0.4], [0.7, 0.9], [0.6, 1.4], [0.62, 2], [0.6, 2.55], [-0.5, 2.55], [-0.45, 1.8],
+    [-0.55, 1], [-0.6, 0.4], [-0.45, 0], [-0.22, -0.3], [-0.16, -0.5]];
+  function gabarit(vue, w, h) {
+    const T = 0.2 * h, cx = 0.5 * w, cy = 0.4 * h, P = ([u, v]) => [(cx + u * T) / w, (cy + v * T) / h];
+    const corps = vue === "face" ? BUSTE_FACE.map(P).concat(BUSTE_FACE.slice().reverse().map(([u, v]) => P([-u, v]))) : BUSTE_PROFIL.map(P);
+    const tete = { x: (cx + (vue === "face" ? 0 : 0.08 * T)) / w, y: (cy - 1.05 * T) / h, rx: (vue === "face" ? 0.45 : 0.5) * T / w, ry: 0.6 * T / h };
+    return { corps, tete };
+  }
+  // Un tracé (contour de la référence, ou gabarit) dans la fonction de coordonnées « ec ».
+  function tracer(g, ec, modele, w, h) {
+    g.beginPath();
+    const pts = modele.contour || modele.corps;
+    pts.forEach(([x, y], i) => { const [a, b] = ec(x, y); i ? g.lineTo(a, b) : g.moveTo(a, b); });
+    g.closePath();
+    if (modele.tete) {
+      const t = modele.tete, [a, b] = ec(t.x, t.y), [a2] = ec(t.x + t.rx, t.y), [, b2] = ec(t.x, t.y + t.ry);
+      g.moveTo(a + (a2 - a), b); g.ellipse(a, b, Math.abs(a2 - a), Math.abs(b2 - b), 0, 0, Math.PI * 2);
+    }
+  }
+  function modeleDe(e) {
+    if (e.ref && e.ref.contour && e.ref.contour.length > 2) return { contour: e.ref.contour };
+    return gabarit(e.vue, e.video.videoWidth || 9, e.video.videoHeight || 16);
+  }
+  function dessiner(e) {
     const cv = e.dessin, dpr = window.devicePixelRatio || 1, cw = cv.clientWidth, ch = cv.clientHeight;
     if (cv.width !== Math.round(cw * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
     const g = cv.getContext("2d");
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, cw, ch);
-    const ec = versEcran(e);
-    if (ref && ref.contour && ref.contour.length > 2) {          // la silhouette de référence, en pointillés
-      g.beginPath();
-      ref.contour.forEach(([x, y], i) => { const [a, b] = ec(x, y); i ? g.lineTo(a, b) : g.moveTo(a, b); });
-      g.closePath();
-      g.setLineDash([7, 7]); g.lineWidth = 2.5; g.strokeStyle = ok ? "rgba(200,240,75,.95)" : "rgba(255,255,255,.85)";
-      g.shadowColor = "rgba(0,0,0,.6)"; g.shadowBlur = 4; g.stroke(); g.shadowBlur = 0; g.setLineDash([]);
-    }
-    if (p) {                                                       // où l'on est : le squelette, discret
-      const traits = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [7, 11], [8, 12]];
-      g.lineWidth = 3; g.lineCap = "round"; g.strokeStyle = ok ? "rgba(200,240,75,.9)" : "rgba(167,139,250,.75)";
-      g.beginPath();
-      for (const [a, b] of traits) { const [x1, y1] = ec(p[a].x, p[a].y), [x2, y2] = ec(p[b].x, p[b].y); g.moveTo(x1, y1); g.lineTo(x2, y2); }
-      g.stroke();
-    }
+    tracer(g, versEcran(e), modeleDe(e));
+    g.setLineDash([8, 8]); g.lineWidth = 3; g.lineJoin = "round"; g.strokeStyle = "rgba(255,255,255,.92)";
+    g.shadowColor = "rgba(0,0,0,.65)"; g.shadowBlur = 5; g.stroke(); g.shadowBlur = 0; g.setLineDash([]);
+  }
+  // En haut à droite : la forme à reproduire (la photo de référence, sinon le buste dessiné, plein).
+  function vignette(e, apercu) {
+    const zone = e.racine.querySelector(".miroir-modele");
+    if (apercu) { const im = document.createElement("img"); im.alt = ""; im.src = apercu; zone.appendChild(im); return; }
+    const w = e.video.videoWidth || 9, h = e.video.videoHeight || 16, L = 84, H = Math.round(L * h / w);
+    const cv = document.createElement("canvas"), dpr = window.devicePixelRatio || 1;
+    cv.width = L * dpr; cv.height = H * dpr; cv.style.width = L + "px"; cv.style.height = H + "px";
+    const g = cv.getContext("2d"); g.scale(dpr, dpr);
+    tracer(g, (x, y) => [x * L, y * H], modeleDe(e));
+    g.fillStyle = "rgba(255,255,255,.9)"; g.fill("evenodd");
+    zone.appendChild(cv);
   }
   function creerEcran(titre, etape) {
     const racine = document.createElement("div");
@@ -319,6 +352,7 @@ const Miroir = (() => {
     racine.innerHTML = `<video playsinline muted autoplay></video><canvas class="miroir-dessin" aria-hidden="true"></canvas>
       <div class="miroir-haut"><button type="button" class="miroir-fermer" aria-label="Fermer">${typeof icone === "function" ? icone("x") : "×"}</button>
         <div class="miroir-titre"><b></b><small></small></div><button type="button" class="miroir-voix" aria-pressed="true">Voix</button></div>
+      <div class="miroir-modele" aria-label="La forme à reproduire"></div>
       <div class="miroir-bulles" aria-hidden="true"></div>
       <div class="miroir-bas"><div class="miroir-anneau" aria-hidden="true"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="jauge" cx="22" cy="22" r="19"/></svg><span>0</span></div>
         <p class="miroir-consigne" role="status" aria-live="polite">Chargement…</p>
@@ -333,10 +367,10 @@ const Miroir = (() => {
 
   // ---------- Prendre une vue (face ou profil) ----------
   // → { points, contour, reperes, image: [w, h], mesures, photo (Blob JPEG), qualite } ; null si on ferme.
-  async function capturer({ vue = "face", reference = null, tailleCm, titre, etape }) {
+  async function capturer({ vue = "face", reference = null, tailleCm, titre, etape, apercu = null }) {
     fermer();
     const racine = creerEcran(titre || (vue === "face" ? "De face" : "De profil"), etape);
-    const e = ecran = { racine, video: racine.querySelector("video"), dessin: racine.querySelector(".miroir-dessin"), voix: voixVoulue(),
+    const e = ecran = { racine, video: racine.querySelector("video"), dessin: racine.querySelector(".miroir-dessin"), voix: voixVoulue(), vue, ref: reference,
       dit: "", ditA: 0, inclinaison: null, fini: false };
     const consigne = racine.querySelector(".miroir-consigne"), anneau = racine.querySelector(".miroir-anneau");
     const montrer = (texte, score) => {
@@ -349,13 +383,14 @@ const Miroir = (() => {
       const fin = (r) => { if (ecran === e) fermer(); resoudre(r); };
       racine.querySelector(".miroir-fermer").addEventListener("click", () => fin(null));
       const bVoix = racine.querySelector(".miroir-voix");
-      const voixAffichee = () => { bVoix.setAttribute("aria-pressed", String(e.voix)); bVoix.textContent = e.voix ? "Voix" : "Bulles"; };
+      // voix coupée : la consigne n'est plus qu'en bulle (pas deux fois le même texte à l'écran)
+      const voixAffichee = () => { bVoix.setAttribute("aria-pressed", String(e.voix)); bVoix.textContent = e.voix ? "Voix" : "Bulles"; racine.classList.toggle("bulles", !e.voix); };
       voixAffichee();
       bVoix.addEventListener("click", () => {
         e.voix = !e.voix; voixAffichee();
         try { localStorage.setItem(VOIX_CLE, e.voix ? "1" : "0"); } catch (x) {}
         if (!e.voix) try { speechSynthesis.cancel(); } catch (x) {}
-        const c = consigne.textContent; e.dit = ""; e.ditA = 0; dire(e, c);       // la consigne du moment, tout de suite
+        dire(e, consigne.textContent, false, true);                            // la consigne du moment, tout de suite
       });
       e.surOrientation = (ev) => { if (ev.beta != null) e.inclinaison = ev.beta; };
       window.addEventListener("deviceorientation", e.surOrientation);
@@ -371,6 +406,7 @@ const Miroir = (() => {
         if (e.fini) { e.flux.getTracks().forEach((t) => t.stop()); return resoudre(null); }
         e.video.srcObject = e.flux;
         await e.video.play().catch(() => {});
+        vignette(e, apercu);
         montrer(detecteur ? "Un instant…" : "Chargement de la détection du corps (la première fois, quelques secondes)…", null);
         await charger();
       } catch (err) {
@@ -380,6 +416,7 @@ const Miroir = (() => {
       }
       if (e.fini) return resoudre(null);
       const prendre = racine.querySelector(".miroir-prendre");
+      const vu = { texte: "", cand: "", a: 0 };
       let dernier = 0, okDepuis = 0, rafale = null, debut = performance.now(), forcer = false, dernierTemps = 0;
       prendre.addEventListener("click", () => { forcer = true; });
       const boucle = async (t) => {
@@ -413,10 +450,10 @@ const Miroir = (() => {
           } else if (!ok) { rafale = null; okDepuis = 0; }               // il a bougé : on recommence
         }
         try { res.segmentationMasks && res.segmentationMasks.forEach((x) => x.close()); res.close && res.close(); } catch (x) {}
-        dessiner(e, p, reference, c.ok);
+        dessiner(e);
         if (rafale && rafale.mesures.length >= RAFALE && rafale.photo) {
           racine.classList.add("flash");
-          e.dit = ""; e.ditA = 0; dire(e, "C'est pris", true);
+          dire(e, "C'est pris", true, true);
           const L = rafale.mesures;
           const resultat = { vue, points: rafale.points, contour: rafale.contour, reperes: rafale.reperes, image: [w, h],
             mesures: { echelle: arrondi(mediane(L.map((x) => x.echelle)), 5), hauteur_px: Math.round(mediane(L.map((x) => x.hauteur_px))),
@@ -425,10 +462,12 @@ const Miroir = (() => {
           return setTimeout(() => fin(resultat), 450);
         }
         if (!rafale) {
-          montrer(c.texte, c.score);
-          dire(e, c.texte);
+          if (c.texte !== vu.cand) { vu.cand = c.texte; vu.a = t; }
+          if (c.ok || !vu.texte || t - vu.a > 500) vu.texte = c.texte;
+          montrer(vu.texte, c.score);
+          dire(e, vu.texte);
           if (c.ok) { if (!okDepuis) okDepuis = t; } else okDepuis = 0;
-          if ((okDepuis && t - okDepuis > TENUE_MS) || forcer) { rafale = { mesures: [], forcee: forcer && !c.ok }; forcer = false; montrer("Ne bouge plus…", 100); e.ditA = 0; dire(e, "Ne bouge plus", true); }
+          if ((okDepuis && t - okDepuis > TENUE_MS) || forcer) { rafale = { mesures: [], forcee: forcer && !c.ok }; forcer = false; montrer("Ne bouge plus…", 100); }
           prendre.hidden = !(t - debut > 25000 && p);
         }
         requestAnimationFrame(boucle);
