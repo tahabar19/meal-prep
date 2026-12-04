@@ -4672,7 +4672,8 @@ async function envoyerPhotoSilh(blob, nom) {
 const URLS_SILH = new Map();                       // chemin -> {url, t} : une adresse signée sert 50 minutes
 // Les photos (Taha, 04/12/2026 : « commence à enregistrer les photos ; les 90 derniers jours doivent rester, ensuite,
 // pour ne pas saturer l'historique, une photo tous les 15 jours ») : SILH.donnees.photos = [{date, heure, face, profil}],
-// une par jour (une nouvelle prise le même jour remplace la précédente), indépendante de la référence (refaire sa
+// une par jour (une nouvelle prise le même jour remplace la précédente ; les fichiers de la référence restent tout de
+// même, pour l'avant / après), indépendante de la référence (refaire sa
 // référence ne les efface pas). Au-delà de 90 jours, la première de chaque tranche de 15 jours reste ; les photos de
 // la référence restent toujours. Les relevés gardent leurs chiffres.
 function photosSilh() {
@@ -4682,12 +4683,17 @@ function photosSilh() {
     for (const x of [D.reference, ...(D.releves || [])]) if (x && x.face && x.face.photo)
       D.photos.push({ date: x.date, heure: x.heure || "", face: x.face.photo, profil: (x.profil && x.profil.photo) || null });
   }
+  // une vignette par jour : la dernière prise (Taha, 04/12/2026 : « une photo est restée comme intruse » : celle de la
+  // référence, prise le même jour qu'un relevé). Les fichiers de la référence restent (elaguerPhotosSilh les protège).
+  const parJour = new Map();
+  for (const p of D.photos.slice().sort((a, b) => (a.date + a.heure < b.date + b.heure ? -1 : 1))) parJour.set(p.date, p);
+  if (parJour.size !== D.photos.length) D.photos = [...parJour.values()];
   return D.photos;
 }
 function ajouterPhotoSilh(date, heure, face, profil) {
   if (!face) return;
-  const D = SILH.donnees, ref = D.reference || {}, garde = new Set([ref.face && ref.face.photo, ref.profil && ref.profil.photo]);
-  D.photos = photosSilh().filter(p => p.date !== date || garde.has(p.face)).concat([{ date, heure, face, profil: profil || null }]);
+  const D = SILH.donnees;
+  D.photos = photosSilh().filter(p => p.date !== date).concat([{ date, heure, face, profil: profil || null }]);
 }
 const jourNum = d => Math.floor(Date.parse(d + "T12:00:00Z") / 864e5);
 async function elaguerPhotosSilh() {
