@@ -1042,6 +1042,9 @@ try {
       const l = SILH.donnees.photos, recentes = l.filter(p => jourNum(p.date) >= jourNum(isoDuJour()) - 90).length;
       const vieilles = l.filter(p => jourNum(p.date) < jourNum(isoDuJour()) - 90);
       const ecarts = vieilles.slice(1).map((p, i) => jourNum(p.date) - jourNum(vieilles[i].date));
+      // la référence et un relevé du même jour : une seule vignette (la dernière), « une photo restée comme intruse »
+      SILH.donnees = { reference: { date: '2026-12-04', heure: '14h48', face: { photo: 'a.jpg' } }, releves: [{ date: '2026-12-04', heure: '15h46', face: { photo: 'b.jpg' }, profil: { photo: 'c.jpg' } }] };
+      const unParJour = photosSilh().length === 1 && photosSilh()[0].face === 'b.jpg';
       SILH.donnees = null;
       // la visionneuse
       agrandirPhoto('data:image/gif;base64,R0lGODlhAQABAAAAACw=', 'essai');
@@ -1049,12 +1052,13 @@ try {
       document.querySelector('dialog.visionneuse').click();
       await new Promise(r => setTimeout(r, 100));
       return { recentes, vieilles: vieilles.length, ref: l.some(p => p.face === u + '/f200.jpg'), ecartMin: Math.min(...ecarts.slice(1)), effaces: effaces.length,
-        orphelin: effaces.includes(u + '/orphelin.jpg'), ouverte, fermee: !document.querySelector('dialog.visionneuse') }; })()`);
+        orphelin: effaces.includes(u + '/orphelin.jpg'), unParJour, ouverte, fermee: !document.querySelector('dialog.visionneuse') }; })()`);
     console.log('        ', JSON.stringify(r));
     vrai(r.recentes === 91 && r.ref, '90 derniers jours ou référence non gardés : ' + JSON.stringify(r));
     vrai(r.vieilles >= 7 && r.vieilles <= 9 && r.ecartMin >= 8, 'pas une photo par 15 jours au-delà : ' + JSON.stringify(r));
     vrai(r.orphelin && r.effaces === 201 - 91 - r.vieilles + 1, 'fichiers non effacés : ' + JSON.stringify(r));
     vrai(r.ouverte && r.fermee, 'la photo ne s\'agrandit pas ou ne se ferme pas');
+    vrai(r.unParJour, 'la photo de la référence reste en double le même jour');
   });
   await test('Silhouette : le profil se passe', async () => {
     const r = await B.js(`(async () => {
