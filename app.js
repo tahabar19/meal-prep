@@ -4617,8 +4617,10 @@ function noterRepas({ date, entree = null, remplacer = null }) {
 // (chargé à la demande). Chiffres : silhouette.json du profil ; photos : stockage PRIVÉ « silhouettes/<id>/ ».
 // Jamais depuis le profil d'un autre membre de la famille.
 const SILH = { charge: false, enCours: false, donnees: null, occupe: false };
+// Depuis le 04/12/2026, le miroir ne prend que le haut du corps (« juste jusqu'au nombril ») : plus de hanches ni de cuisse.
 const NIVEAUX_SILH = [["epaules", "Épaules", "largeur"], ["poitrine", "Poitrine", "tour"], ["taille", "Tour de taille", "tour"],
-                      ["hanches", "Hanches", "tour"], ["cuisse", "Cuisse", "tour"], ["bras", "Bras", "tour"]];
+                      ["bras", "Bras", "tour"]];
+const refAncienne = ref => !!ref && ref.cadre !== "nombril";      // prise en entier (jusqu'aux pieds) : à refaire
 const silhOk = () => typeof sb !== "undefined" && typeof M !== "undefined" && !!M.moi && !autreProfil();
 function chargerSilhouette() {
   if (!silhOk() || SILH.charge || SILH.enCours) return;
@@ -4679,8 +4681,13 @@ function blocSilhouette() {
   if (!SILH.charge) return `<section class="bloc silh suivi-petit"><h2>${icone("person")}Ma silhouette</h2><p class="petit discret">…</p></section>`;
   if (!ref) return `<section class="bloc silh suivi-petit" aria-labelledby="tSilh"><h2 id="tSilh">${icone("person")}Ma silhouette au miroir</h2>
     <p class="petit discret">Une photo de face et une de profil devant un miroir, une fois. Les jours suivants, l'appli te remet dans la même pose et
-      compare : épaules, poitrine, taille, hanches, cuisse, bras.</p>
+      compare : épaules, poitrine, taille, bras. Seulement le haut du corps, jusqu'au nombril.</p>
     <button type="button" class="bouton second" data-silh="debut">${icone("camera")}Commencer</button></section>`;
+  if (refAncienne(ref)) return `<section class="bloc silh suivi-petit" aria-labelledby="tSilh"><h2 id="tSilh">${icone("person")}Ma silhouette au miroir</h2>
+    <p class="petit discret">Nouveau : la photo ne prend plus que le haut du corps, jusqu'au nombril. Refais ta référence une fois (mètre ruban et
+      deux photos) pour reprendre les comparaisons.</p>
+    <div class="actions"><button type="button" class="bouton second" data-silh="refaire">${icone("camera")}Refaire ma référence</button>
+      ${(d.releves || []).length ? `<button type="button" class="lien" data-silh="histo">Ancien historique</button>` : ""}</div></section>`;
   const releves = d.releves || [], dernier = releves[releves.length - 1] || null;
   const v = (dernier || ref).valeurs || {};
   return `<section class="bloc silh suivi-petit" aria-labelledby="tSilh">
@@ -4700,10 +4707,9 @@ function silhouetteDebut() {
     <p class="petit discret">Une seule fois : elles règlent les calculs de l'appli. Mètre bien à plat, sans serrer. Laisse vide ce que tu n'as pas.</p>
     ${champ("slTaille", "Ta hauteur, en cm", "Elle donne l'échelle des photos.", i.taille_cm || "")}
     <div class="silh-ruban">${champ("slPoitrine", "Poitrine", "Au plus large", ruban.poitrine || "")}${champ("slTour", "Tour de taille", "Au nombril", ruban.taille || "")}
-      ${champ("slHanches", "Hanches", "Au plus large", ruban.hanches || "")}${champ("slCuisse", "Cuisse", "Au milieu", ruban.cuisse || "")}
       ${champ("slBras", "Bras", "Au milieu, détendu", ruban.bras || "")}</div>
-    <p class="petit discret silh-conseils">Ensuite, devant un miroir où tu te vois en entier : tenue près du corps, pieds à la largeur des
-      hanches, un bras un peu écarté, l'autre tient le téléphone (caméra vers le miroir). Une photo de face, puis de profil.</p>
+    <p class="petit discret silh-conseils">Ensuite, devant un miroir, seulement le haut du corps (de la tête au nombril) : tenue près du corps
+      ou torse nu, un bras un peu écarté, l'autre tient le téléphone à hauteur du visage (caméra vers le miroir). Une photo de face, puis de profil.</p>
     <small id="eSl" class="erreur" role="alert" style="display:block;color:var(--critique)"></small>
     <div class="actions pied"><button class="bouton second" type="button" value="non">Annuler</button><button class="bouton" type="submit">${icone("camera")}Continuer</button></div></form>`;
   d.querySelector("[value=non]").addEventListener("click", () => d.close("non"));
@@ -4713,7 +4719,7 @@ function silhouetteDebut() {
     const n = id => { const x = Number(String($(id).value).replace(",", ".")); return x > 0 ? x : null; };
     const taille = n("slTaille");
     if (!taille || taille < 120 || taille > 230) { $("eSl").textContent = "Ta hauteur en cm (entre 120 et 230)."; return; }
-    const ruban = { poitrine: n("slPoitrine"), taille: n("slTour"), hanches: n("slHanches"), cuisse: n("slCuisse"), bras: n("slBras") };
+    const ruban = { poitrine: n("slPoitrine"), taille: n("slTour"), bras: n("slBras") };
     d.close("oui");
     prendreSilhouette({ premiere: true, taille, ruban });
   });
@@ -4726,6 +4732,7 @@ async function prendreSilhouette({ premiere = false, taille, ruban = {} } = {}) 
   try {
     await chargerMiroir();
     const ref = premiere ? null : SILH.donnees.reference;
+    if (ref && refAncienne(ref)) return silhouetteDebut();
     const tailleCm = premiere ? taille : ref.taille_cm;
     const face = await Miroir.capturer({ vue: "face", reference: ref && ref.face, tailleCm, titre: "De face", etape: "1 sur 2" });
     if (!face) return;
@@ -4740,7 +4747,7 @@ async function prendreSilhouette({ premiere = false, taille, ruban = {} } = {}) 
       // le mètre ruban règle k ; la référence reste l'estimation recalée (= le mètre ruban, sauf recalage borné) :
       // ainsi les jours suivants se comparent à elle sans décalage
       // une nouvelle référence repart de zéro : les relevés d'avant ne se comparent plus
-      SILH.donnees = { version: 1, reference: { date, heure, taille_cm: tailleCm, ruban, k, valeurs,
+      SILH.donnees = { version: 2, reference: { date, heure, cadre: "nombril", taille_cm: tailleCm, ruban, k, valeurs,
         face: vueGardee(face, pf), profil: vueGardee(profil, pp) }, releves: [] };
       await sauverSilhouette();
       montrerReleve(null, { face, profil });
