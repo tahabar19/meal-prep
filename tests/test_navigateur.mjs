@@ -1007,6 +1007,26 @@ try {
     vrai(!('hanches' in res.l) && !('cuisse' in res.l), 'hanches ou cuisse encore mesurées');
     await B.js(`localStorage.removeItem('mp-miroir-voix'), localStorage.removeItem('mp-miroir-zoom'), true`);
   });
+  // Taha, 04/12/2026 : « poitrine 94 cm, l'appli a mis 113,5 » : de profil, la main et le téléphone devant la poitrine
+  // gonflaient la profondeur (41 cm pour 30,6 de large). Ils ne doivent plus compter.
+  await test('Silhouette : de profil, la main devant la poitrine ne compte pas', async () => {
+    const r = await B.js(`(async () => {
+      await chargerMiroir();
+      const w = 400, h = 800, m = new Float32Array(w * h);
+      const remplir = (x0, x1, y0, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) m[y * w + x] = 1; };
+      for (let y = 80; y < 180; y++) for (let x = 160; x < 240; x++) if (((x - 200) / 40) ** 2 + ((y - 130) / 50) ** 2 <= 1) m[y * w + x] = 1;
+      remplir(185, 215, 175, 200); remplir(170, 230, 200, h);            // le tronc : 60 px de profondeur
+      remplir(230, 290, 215, 285);                                          // la main et le téléphone, collés devant
+      const pt = (x, y) => ({ x: x / w, y: y / h, z: 0, visibility: 1 });
+      const p = Array.from({ length: 33 }, () => pt(200, 500));
+      Object.assign(p, { 0: pt(225, 135), 7: pt(195, 140), 8: pt(195, 140), 11: pt(200, 200), 12: pt(200, 200), 13: pt(200, 330), 14: pt(200, 330), 15: pt(260, 250), 16: pt(260, 250) });
+      const s = 0.105 * 178 / 60, x = Miroir.mesurer('profil', p, m, w, h, 178);
+      const t = Miroir.tours({ largeurs: { poitrine: 30.6, taille: 29.9 } }, { profondeurs: { poitrine: 41.4, taille: 26.4 } });
+      return { prof: x.profondeurs.poitrine / s, tour: t.poitrine, attendu: Math.round(Miroir.ellipse(30.6, 30.6 * 0.75) * 10) / 10 }; })()`);
+    console.log('        ', JSON.stringify(r));
+    vrai(!(r.prof > 70), 'la main compte encore dans la profondeur : ' + r.prof);
+    vrai(Math.abs(r.tour - r.attendu) < 0.2, 'une profondeur plus grande que la largeur est encore prise : ' + JSON.stringify(r));
+  });
   await test('Silhouette : le profil se passe', async () => {
     const r = await B.js(`(async () => {
       await chargerMiroir();
