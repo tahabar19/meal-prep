@@ -987,6 +987,9 @@ try {
     vrai(await B.js(`document.querySelector('.miroir-voix').textContent === 'Bulles' && getComputedStyle(document.querySelector('.miroir video')).objectFit === 'contain'`),
       'bouton « Bulles » ou image entière (sans zoom) absents');
     vrai(await B.js(`!!document.querySelector('.miroir-modele canvas')`), 'pas de forme à reproduire en haut à droite');
+    // zoom de l'image (la caméra de test n'a pas de zoom) : la détection suit le milieu de l'image
+    await B.js(`(() => { const c = document.querySelector('.miroir-zoom input'); c.value = 9; c.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    vrai(await B.js(`/scale\\(1\\.1/.test(document.querySelector('.miroir video').style.transform)`), 'le zoom ne grossit pas l\'image');
     await B.photo('silhouette-gabarit');
     const consigne = await B.js(`document.querySelector('.miroir-consigne').textContent`);
     vrai(!/pieds|en entier/i.test(consigne), 'consigne encore pour le corps entier : ' + consigne);
@@ -999,7 +1002,7 @@ try {
     vrai(res && res.cadre === 'nombril' && res.contour > 20, 'repères ou contour absents');
     for (const k of ['epaules', 'poitrine', 'taille']) vrai(res.l[k] > 15 && res.l[k] < 70, `largeur ${k} invraisemblable : ${res.l[k]}`);
     vrai(!('hanches' in res.l) && !('cuisse' in res.l), 'hanches ou cuisse encore mesurées');
-    await B.js(`localStorage.removeItem('mp-miroir-voix'), true`);
+    await B.js(`localStorage.removeItem('mp-miroir-voix'), localStorage.removeItem('mp-miroir-zoom'), true`);
   });
   // Taha, 04/12/2026 : « l'appli mesure ; la première fois le mètre ruban, c'est juste pour s'assurer que les chiffres
   // sont bons » : écart ≤ 1,5 cm → l'appli garde son chiffre ; au-delà, elle se recale.

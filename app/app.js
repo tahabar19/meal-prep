@@ -4707,8 +4707,8 @@ function silhouetteDebut() {
     <h2 id="dialogueTitre">Ma silhouette au miroir</h2>
     <p class="petit discret">L'appli mesure toute seule sur les photos. Ta hauteur lui sert de règle.</p>
     <div class="champ"><label for="slTaille">Ta hauteur, en cm</label><input id="slTaille" inputmode="decimal" value="${esc(i.taille_cm || "")}" autocomplete="off"></div>
-    <p class="petit discret silh-conseils">Devant un miroir, de la tête au nombril, tenue près du corps. Un bras un peu écarté, l'autre tient le
-      téléphone. Une photo de face, puis de profil : elles se prennent toutes seules.</p>
+    <p class="petit discret silh-conseils">Le miroir de la salle de bain suffit : de la tête au nombril. Tiens le téléphone sur le côté, pas
+      devant toi. Pour cadrer, pince l'écran ou touche − et +. Une photo de face, puis de profil : elles se prennent toutes seules.</p>
     <small id="eSl" class="erreur" role="alert" style="display:block;color:var(--critique)"></small>
     <div class="actions pied"><button class="bouton second" type="button" value="non">Annuler</button><button class="bouton" type="submit">${icone("camera")}C'est parti</button></div></form>`;
   d.querySelector("[value=non]").addEventListener("click", () => d.close("non"));
