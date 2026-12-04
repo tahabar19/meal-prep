@@ -4620,7 +4620,9 @@ const SILH = { charge: false, enCours: false, donnees: null, occupe: false };
 // Depuis le 04/12/2026, le miroir ne prend que le haut du corps (« juste jusqu'au nombril ») : plus de hanches ni de cuisse.
 const NIVEAUX_SILH = [["epaules", "Épaules", "largeur"], ["poitrine", "Poitrine", "tour"], ["taille", "Tour de taille", "tour"],
                       ["bras", "Bras", "tour"]];
-const refAncienne = ref => !!ref && ref.cadre !== "nombril";      // prise en entier (jusqu'aux pieds) : à refaire
+// Depuis le 04/12/2026 aussi, une seule photo, de face (« de profil c'est très compliqué, je porte le téléphone ») : une
+// référence prise en entier, ou avec un profil, est à refaire (ses chiffres ne se comparent pas aux nouveaux).
+const refAncienne = ref => !!ref && (ref.cadre !== "nombril" || !!ref.profil);
 const silhOk = () => typeof sb !== "undefined" && typeof M !== "undefined" && !!M.moi && !autreProfil();
 function chargerSilhouette() {
   if (!silhOk() || SILH.charge || SILH.enCours) return;
@@ -4680,12 +4682,12 @@ function blocSilhouette() {
   const d = SILH.donnees, ref = d && d.reference;
   if (!SILH.charge) return `<section class="bloc silh suivi-petit"><h2>${icone("person")}Ma silhouette</h2><p class="petit discret">…</p></section>`;
   if (!ref) return `<section class="bloc silh suivi-petit" aria-labelledby="tSilh"><h2 id="tSilh">${icone("person")}Ma silhouette au miroir</h2>
-    <p class="petit discret">Une photo de face et une de profil devant un miroir, une fois. Les jours suivants, l'appli te remet dans la même pose et
-      compare : épaules, poitrine, taille, bras. Seulement le haut du corps, jusqu'au nombril.</p>
+    <p class="petit discret">Une photo de face devant le miroir, de la tête au nombril. Ensuite, chaque fois, l'appli compare : épaules,
+      poitrine, taille, bras.</p>
     <button type="button" class="bouton second" data-silh="debut">${icone("camera")}Commencer</button></section>`;
   if (refAncienne(ref)) return `<section class="bloc silh suivi-petit" aria-labelledby="tSilh"><h2 id="tSilh">${icone("person")}Ma silhouette au miroir</h2>
-    <p class="petit discret">Nouveau : la photo ne prend plus que le haut du corps, jusqu'au nombril. Refais tes deux photos une fois
-      pour reprendre les comparaisons.</p>
+    <p class="petit discret">Nouveau : une seule photo, de face, de la tête au nombril. Refais ta photo de départ une fois pour
+      reprendre les comparaisons.</p>
     <div class="actions"><button type="button" class="bouton second" data-silh="refaire">${icone("camera")}Refaire ma référence</button>
       ${(d.releves || []).length ? `<button type="button" class="lien" data-silh="histo">Ancien historique</button>` : ""}</div></section>`;
   const releves = d.releves || [], dernier = releves[releves.length - 1] || null;
@@ -4707,8 +4709,8 @@ function silhouetteDebut() {
     <h2 id="dialogueTitre">Ma silhouette au miroir</h2>
     <p class="petit discret">L'appli mesure toute seule sur les photos. Ta hauteur lui sert de règle.</p>
     <div class="champ"><label for="slTaille">Ta hauteur, en cm</label><input id="slTaille" inputmode="decimal" value="${esc(i.taille_cm || "")}" autocomplete="off"></div>
-    <p class="petit discret silh-conseils">Le miroir de la salle de bain suffit : de la tête au nombril. Tiens le téléphone sur le côté, pas
-      devant toi. Pour cadrer, pince l'écran ou touche − et +. Une photo de face, puis de profil : elles se prennent toutes seules.</p>
+    <p class="petit discret silh-conseils">Le miroir de la salle de bain suffit. De face, de la tête au nombril, le téléphone sur le côté.
+      Pince l'écran pour zoomer. La photo se prend toute seule.</p>
     <small id="eSl" class="erreur" role="alert" style="display:block;color:var(--critique)"></small>
     <div class="actions pied"><button class="bouton second" type="button" value="non">Annuler</button><button class="bouton" type="submit">${icone("camera")}C'est parti</button></div></form>`;
   d.querySelector("[value=non]").addEventListener("click", () => d.close("non"));
@@ -4726,7 +4728,7 @@ function silhouetteDebut() {
 // 1,5 cm (l'appli se corrige pour la suite). Une fois après la référence ; possible ensuite depuis la référence.
 function verifierSilhouette() {
   const d = $("dialogue"), ref = SILH.donnees.reference;
-  const brut = Miroir.tours(ref.face.mesures, ref.profil.mesures), ruban = ref.ruban || {};
+  const prof = ref.profil && ref.profil.mesures, brut = Miroir.tours(ref.face.mesures, prof), ruban = ref.ruban || {};
   const appli = { epaules: ref.face.mesures.largeurs.epaules, ...brut };
   const lignes = NIVEAUX_SILH.filter(([k]) => k !== "epaules" && appli[k] != null);
   d.innerHTML = `<form class="feuille formulaire silh-form" novalidate>
@@ -4751,12 +4753,12 @@ function verifierSilhouette() {
     ev.preventDefault();
     const r = {}, k = {};
     d.querySelectorAll("[data-cle]").forEach(c => { const v = lire(c); if (v != null) r[c.dataset.cle] = v; });
-    for (const [cle, v] of Object.entries(Miroir.calibrer(r, ref.face.mesures, ref.profil.mesures)))
+    for (const [cle, v] of Object.entries(Miroir.calibrer(r, ref.face.mesures, prof)))
       if (Math.abs(appli[cle] - r[cle]) > 1.5) k[cle] = v;                // assez proche : l'appli garde son chiffre
     ref.ruban = r; ref.k = k;
-    ref.valeurs = { epaules: appli.epaules, ...Miroir.tours(ref.face.mesures, ref.profil.mesures, k) };
-    for (const x of SILH.donnees.releves || []) if (x.face && x.profil && x.face.mesures && x.profil.mesures)
-      x.valeurs = { epaules: x.face.mesures.largeurs.epaules, ...Miroir.tours(x.face.mesures, x.profil.mesures, k) };
+    ref.valeurs = { epaules: appli.epaules, ...Miroir.tours(ref.face.mesures, prof, k) };
+    for (const x of SILH.donnees.releves || []) if (x.face && x.face.mesures)
+      x.valeurs = { epaules: x.face.mesures.largeurs.epaules, ...Miroir.tours(x.face.mesures, x.profil && x.profil.mesures, k) };
     d.close("oui");
     await sauverSilhouette().catch(e => dire(e.message));
     const n = Object.keys(r).length, corr = Object.keys(k).length;
@@ -4775,30 +4777,28 @@ async function prendreSilhouette({ premiere = false, taille } = {}) {
     if (ref && refAncienne(ref)) return silhouetteDebut();
     const tailleCm = premiere ? taille : ref.taille_cm;
     const apercu = async v => ref && ref[v] && ref[v].photo ? urlPhotoSilh(ref[v].photo).catch(() => null) : null;   // la photo à reproduire, en haut à droite
-    const face = await Miroir.capturer({ vue: "face", reference: ref && ref.face, tailleCm, titre: "De face", etape: "1 sur 2", apercu: await apercu("face") });
+    const face = await Miroir.capturer({ vue: "face", reference: ref && ref.face, tailleCm, titre: "Ma silhouette", etape: "De face, de la tête au nombril", apercu: await apercu("face") });
     if (!face) return;
-    const profil = await Miroir.capturer({ vue: "profil", reference: ref && ref.profil, tailleCm, titre: "De profil", etape: "2 sur 2 · tourne-toi d'un quart", apercu: await apercu("profil") });
-    if (!profil) return;
+    const profil = null;                                          // plus de profil (04/12/2026)
     dire("Calcul de ta silhouette…");
     const date = isoDuJour(), heure = new Date().toTimeString().slice(0, 5).replace(":", "h");
-    const [pf, pp] = await Promise.all([envoyerPhotoSilh(face.photo, `${date}-${heure}-face`), envoyerPhotoSilh(profil.photo, `${date}-${heure}-profil`)]);
+    const pf = await envoyerPhotoSilh(face.photo, `${date}-${heure}-face`);
     if (premiere) {
       // les chiffres de l'appli seule ; le mètre ruban les vérifie ensuite (verifierSilhouette)
       // une nouvelle référence repart de zéro : les relevés d'avant ne se comparent plus
-      const valeurs = { epaules: face.mesures.largeurs.epaules, ...Miroir.tours(face.mesures, profil.mesures) };
+      const valeurs = { epaules: face.mesures.largeurs.epaules, ...Miroir.tours(face.mesures, null) };
       SILH.donnees = { version: 2, reference: { date, heure, cadre: "nombril", taille_cm: tailleCm, ruban: {}, k: {}, valeurs,
-        face: vueGardee(face, pf), profil: vueGardee(profil, pp) }, releves: [] };
+        face: vueGardee(face, pf) }, releves: [] };
       await sauverSilhouette();
-      montrerReleve(null, { face, profil });
+      montrerReleve(null, { face });
     } else {
-      const valeurs = { epaules: face.mesures.largeurs.epaules, ...Miroir.tours(face.mesures, profil.mesures, ref.k || {}) };
-      const releve = { date, heure, valeurs, qualite: Math.min(face.qualite, profil.qualite),
-        face: { mesures: face.mesures, reperes: face.reperes, photo: pf }, profil: { mesures: profil.mesures, reperes: profil.reperes, photo: pp } };
+      const valeurs = { epaules: face.mesures.largeurs.epaules, ...Miroir.tours(face.mesures, null, ref.k || {}) };
+      const releve = { date, heure, valeurs, qualite: face.qualite, face: { mesures: face.mesures, reperes: face.reperes, photo: pf } };
       const liste = (SILH.donnees.releves || []).filter(x => x.date !== date);       // un relevé par jour : le dernier
       liste.push(releve);
       SILH.donnees.releves = liste.slice(-400);
       await sauverSilhouette();
-      montrerReleve(releve, { face, profil });
+      montrerReleve(releve, { face });
     }
     rendre();
   } catch (e) {
@@ -4810,8 +4810,9 @@ async function prendreSilhouette({ premiere = false, taille } = {}) {
 async function montrerReleve(releve, vues) {
   const d = $("dialogue"), ref = SILH.donnees.reference, avant = releve ? (SILH.donnees.releves || []).filter(x => x !== releve && x.date < releve.date).pop() : null;
   const v = releve ? releve.valeurs : ref.valeurs;
-  const urls = vues ? [vues.face.photo, vues.profil.photo].map(b => b ? URL.createObjectURL(b) : "")
-    : await Promise.all([urlPhotoSilh((releve || ref).face.photo), urlPhotoSilh((releve || ref).profil.photo)]);
+  const r0 = releve || ref;
+  const urls = vues ? [vues.face, vues.profil].map(v => v && v.photo ? URL.createObjectURL(v.photo) : "")
+    : await Promise.all([r0.face, r0.profil].map(v => v && v.photo ? urlPhotoSilh(v.photo) : null));
   d.innerHTML = `<div class="feuille silh-resultat">
     <h2 id="dialogueTitre">${releve ? `Ta silhouette du ${esc(dateCourte(releve.date))}` : "Ta référence est prête"}</h2>
     <div class="silh-photos">${urls.map((u, i) => u ? `<img src="${u}" alt="${i ? "De profil" : "De face"}">` : "").join("")}</div>
@@ -4842,7 +4843,7 @@ function historiqueSilhouette(mesure = "taille", vue = "face") {
     <div class="gouts silh-choix" role="group" aria-label="Mesure">${NIVEAUX_SILH.map(([k, nom]) => `<button type="button" data-silh-mesure="${k}" aria-pressed="${k === mesure}">${nom}</button>`).join("")}</div>
     <div id="gSilh" class="graph silh-graph"></div>
     ${dernier && dernier[vue] && ref[vue] ? `<h3 class="silh-sous">Avant, après</h3>
-      <div class="gouts" role="group" aria-label="Vue">${[["face", "De face"], ["profil", "De profil"]].map(([v, nom]) => `<button type="button" data-silh-vue="${v}" aria-pressed="${v === vue}">${nom}</button>`).join("")}</div>
+      <div class="gouts" role="group" aria-label="Vue">${[["face", "De face"], ["profil", "De profil"]].filter(([v]) => ref[v] && dernier[v]).map(([v, nom]) => `<button type="button" data-silh-vue="${v}" aria-pressed="${v === vue}">${nom}</button>`).join("")}</div>
       <div class="silh-comparer" id="silhComparer" style="--x:50%"><img class="silh-avant" alt="Ta référence"><img class="silh-apres" alt="Ton dernier relevé"><i aria-hidden="true"></i></div>
       <input type="range" class="silh-curseur" min="0" max="100" value="50" aria-label="Glisser entre avant et après">
       <p class="petit discret silh-dates"><span>${esc(dateCourte(ref.date))}</span><span>${esc(dateCourte(dernier.date))}</span></p>` : ""}
@@ -4886,7 +4887,7 @@ document.addEventListener("click", async ev => {
     if (!await confirmer({ titre: "Supprimer ce relevé ?", oui: "Supprimer", non: "Garder", texte: "Ses chiffres et ses photos sont effacés." })) return;
     const r = (SILH.donnees.releves || []).find(x => x.date === b.dataset.date);
     SILH.donnees.releves = SILH.donnees.releves.filter(x => x !== r);
-    const chemins = r ? [r.face.photo, r.profil.photo].filter(Boolean) : [];
+    const chemins = r ? [r.face && r.face.photo, r.profil && r.profil.photo].filter(Boolean) : [];
     if (chemins.length) await sb.storage.from("silhouettes").remove(chemins);
     await sauverSilhouette().catch(e => dire(e.message));
     rendre(); historiqueSilhouette();

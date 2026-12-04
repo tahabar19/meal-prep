@@ -2208,10 +2208,8 @@ body.miroir-ouvert{overflow:hidden}
 @keyframes miroir-flash{from{opacity:.85}to{opacity:0}}
 /* Voix coupée (04/12/2026) : la consigne descend en bulle, comme une notification */
 .miroir video{transform-origin:50% 50%}
-.miroir-zoom{display:flex;align-items:center;gap:10px;width:min(100%,320px)}
-.miroir-zoom button{flex:none;width:36px;height:36px;border:1px solid rgba(255,255,255,.45);border-radius:50%;background:rgba(0,0,0,.4);
-  color:#fff;font:inherit;font-size:1.25rem;line-height:1;cursor:pointer}
-.miroir-zoom input{flex:1;min-width:0;accent-color:#fff}
+.miroir-zoom{min-width:44px;height:30px;padding:0 10px;border:0;border-radius:var(--r-pilule);background:rgba(0,0,0,.5);color:#ffd60a;
+  font:inherit;font-size:.8rem;font-weight:600;cursor:pointer}
 .miroir-modele{position:absolute;right:12px;top:calc(64px + env(safe-area-inset-top,0px));z-index:2;pointer-events:none}
 .miroir-modele img,.miroir-modele canvas{display:block;width:84px;height:auto;border-radius:12px;background:rgba(0,0,0,.55);
   border:2px solid rgba(255,255,255,.85);box-shadow:0 4px 14px rgba(0,0,0,.4)}
