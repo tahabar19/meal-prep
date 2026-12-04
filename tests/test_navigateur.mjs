@@ -1007,6 +1007,37 @@ try {
     vrai(!('hanches' in res.l) && !('cuisse' in res.l), 'hanches ou cuisse encore mesurées');
     await B.js(`localStorage.removeItem('mp-miroir-voix'), localStorage.removeItem('mp-miroir-zoom'), true`);
   });
+  await test('Silhouette : le profil se passe', async () => {
+    const r = await B.js(`(async () => {
+      await chargerMiroir();
+      const toile = document.createElement('canvas'); toile.width = 90; toile.height = 160; toile.getContext('2d').fillRect(0, 0, 90, 160);
+      Miroir.source = async () => toile.captureStream(5);
+      const att = Miroir.capturer({ vue: 'profil', tailleCm: 178, titre: 'De profil', passer: true });
+      await new Promise(r => setTimeout(r, 400));
+      const b = document.querySelector('.miroir-passer'), visible = b && !b.hidden;
+      b.click();
+      const x = await att; Miroir.source = null;
+      return { visible, passe: x && x.passe, ferme: !document.querySelector('.miroir') }; })()`);
+    vrai(r.visible && r.passe && r.ferme, 'passer le profil ne marche pas : ' + JSON.stringify(r));
+  });
+  // Taha, 04/12/2026 : « il a pas donné la poitrine » : téléphone en main, les deux bras touchent le tronc. Un corps
+  // dessiné (tronc 100 px, bras 40 px collés) : la poitrine et le bras doivent sortir à la bonne largeur.
+  await test('Silhouette : poitrine et bras avec les deux bras collés', async () => {
+    const r = await B.js(`(async () => {
+      await chargerMiroir();
+      const w = 400, h = 800, m = new Float32Array(w * h);
+      const remplir = (x0, x1, y0, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) m[y * w + x] = 1; };
+      for (let y = 80; y < 180; y++) for (let x = 165; x < 235; x++) if (((x - 200) / 35) ** 2 + ((y - 130) / 50) ** 2 <= 1) m[y * w + x] = 1;
+      remplir(185, 215, 175, 200); remplir(150, 250, 200, h); remplir(110, 150, 200, 470); remplir(250, 290, 200, 470);
+      const pt = (x, y) => ({ x: x / w, y: y / h, z: 0, visibility: 1 });
+      const p = Array.from({ length: 33 }, () => pt(200, 500));
+      Object.assign(p, { 0: pt(200, 135), 7: pt(180, 140), 8: pt(220, 140), 11: pt(130, 200), 12: pt(270, 200), 13: pt(130, 330), 14: pt(270, 330), 15: pt(130, 450), 16: pt(270, 450) });
+      const s = 0.105 * 178 / 60, x = Miroir.mesurer('face', p, m, w, h, 178);
+      return { poitrine: x.largeurs.poitrine / s, taille: x.largeurs.taille / s, bras: x.largeurs.bras / s }; })()`);
+    console.log('        en pixels :', JSON.stringify(r));
+    vrai(Math.abs(r.poitrine - 100) < 3 && Math.abs(r.taille - 100) < 3, 'tronc mal mesuré : ' + JSON.stringify(r));
+    vrai(Math.abs(r.bras - 40) < 3, 'bras mal mesuré : ' + JSON.stringify(r));
+  });
   // Taha, 04/12/2026 : « l'appli mesure ; la première fois le mètre ruban, c'est juste pour s'assurer que les chiffres
   // sont bons » : écart ≤ 1,5 cm → l'appli garde son chiffre ; au-delà, elle se recale.
   await test('Silhouette : vérifier au mètre ruban', async () => {

@@ -98,7 +98,7 @@ const Miroir = (() => {
     while (d < w - 1 && m[L + d + 1] >= 0.5) d++;
     const fg = g > 0 ? (m[L + g] - 0.5) / Math.max(1e-6, m[L + g] - m[L + g - 1]) : 0;
     const fd = d < w - 1 ? (m[L + d] - 0.5) / Math.max(1e-6, m[L + d] - m[L + d + 1]) : 0;
-    return [g - fg, d + fd, g === 0 || d === w - 1];
+    return [g - fg, d + fd, g === 0 || d === w - 1, g === 0, d === w - 1];
   }
   // La largeur au niveau y (médiane sur une petite bande : moins sensible au bruit du masque).
   function largeur(m, w, h, y, x0, bande) {
@@ -134,18 +134,24 @@ const Miroir = (() => {
   // de chaque côté, le bord du masque depuis le milieu des épaules ; si ce bord va jusqu'au bras (le bras touche), ce
   // côté ne compte pas et l'autre compte double (le tronc est à peu près symétrique). Médiane sur une petite bande.
   function brasX(a, b, y) { return (y - a.y) * (y - b.y) <= 0 && Math.abs(b.y - a.y) > 1 ? a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) : null; }
+  // Taha, 04/12/2026 (2e fois : « il a pas donné la poitrine ») : avec le téléphone en main, les DEUX bras touchent le
+  // tronc. Le bord trouvé est alors le dehors du bras : le bras étant à peu près symétrique autour de son axe, le
+  // dedans du bras (= le bord du tronc) est à 2 × axe − bord. Un côté coupé par l'image : l'autre compte double.
   function tronc(m, w, h, y0, c, bande) {
     const t = [], mid = c.S.x;
     for (let k = -bande; k <= bande; k++) {
-      const b = bords(m, w, h, y0 + k, mid);
-      if (!b || b[2]) continue;
-      const y = y0 + k, cotes = [[b[0], -1], [b[1], 1]].map(([x, sens]) => {
-        const moitie = Math.abs(x - mid);
+      const y = y0 + k, b = bords(m, w, h, y, mid);
+      if (!b) continue;
+      const cotes = [[b[0], -1, b[3]], [b[1], 1, b[4]]].map(([x, sens, coupe]) => {
+        if (coupe) return null;
+        let moitie = Math.abs(x - mid);
         for (const br of c.bras) {
           const ax = brasX(br.ep, br.co, y) ?? brasX(br.co, br.po, y);
-          if (ax != null && (ax - mid) * sens > 0 && moitie > Math.abs(ax - mid) - 0.1 * c.T) return null;   // le bras est collé
+          if (ax == null || (ax - mid) * sens <= 0) continue;
+          const axe = Math.abs(ax - mid);
+          if (moitie > axe - 0.1 * c.T) moitie = 2 * axe - moitie;          // le bras est collé : son dedans
         }
-        return moitie;
+        return moitie > 0.3 * c.T ? moitie : null;
       });
       const [g, d] = cotes;
       if (g != null && d != null) t.push(g + d); else if (g != null || d != null) t.push(2 * (g ?? d));
@@ -203,13 +209,14 @@ const Miroir = (() => {
     return out;
   }
   // Les tours (cm) : ellipse largeur × profondeur, puis le recalage du mètre ruban (k) ; le bras : un cercle.
-  // Taha, 04/12/2026 : « de profil c'est très compliqué, je porte le téléphone » : une seule photo, de face. La profondeur
-  // est alors la largeur × un rapport moyen (poitrine 0,75, taille 0,8) ; le mètre ruban recale (k) une fois.
+  // Le profil donne la profondeur ; il peut être passé (Taha, 04/12/2026 : « de profil c'est compliqué, je porte le
+  // téléphone », puis « je la veux bien ») : la profondeur est alors la largeur × le rapport de la référence (sinon un
+  // rapport moyen : poitrine 0,75, taille 0,8) ; le mètre ruban recale (k) une fois.
   const PROFONDEUR = { poitrine: 0.75, taille: 0.8 };
-  function tours(face, profil, k = {}) {
+  function tours(face, profil, k = {}, rapports = null) {
     const L = face.largeurs || {}, P = (profil && profil.profondeurs) || {}, out = {};
     for (const cle of ["poitrine", "taille"]) {
-      const p = Number.isFinite(P[cle]) ? P[cle] : L[cle] * PROFONDEUR[cle];
+      const p = Number.isFinite(P[cle]) ? P[cle] : L[cle] * ((rapports && rapports[cle]) || PROFONDEUR[cle]);
       out[cle] = Number.isFinite(L[cle]) && Number.isFinite(p) ? arrondi(ellipse(L[cle], p) * (k[cle] || 1), 1) : null;
     }
     out.bras = Number.isFinite(L.bras) ? arrondi(Math.PI * L.bras * (k.bras || 1), 1) : null;
@@ -270,30 +277,35 @@ const Miroir = (() => {
   }
   // Le zoom : celui de la caméra si elle le permet (zoomer et dézoomer), sinon un zoom de l'image (zoomer seulement,
   // de 1 à 3). Curseur de 0 à 100 (échelle logarithmique), gardé d'une fois sur l'autre ; on peut aussi pincer l'écran.
-  const ZOOM_CLE = "mp-miroir-zoom";
+  // Comme l'appareil photo (Taha, 04/12/2026 : « la position initiale du zoom est foutue ») : on part toujours de « 1× »
+  // (l'objectif principal) ; sur la caméra triple / double grand-angle de l'iPhone, le zoom le plus faible est
+  // l'ultra grand-angle (0,5×), donc 1× = 2 × le minimum. Pincer pour zoomer ; la pastille passe 1× → 2× → 0,5× → 1×.
   function preparerZoom(e) {
     const piste = e.flux.getVideoTracks()[0];
     let cap = {};
     try { cap = piste.getCapabilities ? piste.getCapabilities() : {}; } catch (x) {}
     const natif = !!(cap.zoom && cap.zoom.max > cap.zoom.min);
-    const zmin = natif ? cap.zoom.min : 1, zmax = natif ? Math.min(cap.zoom.max, cap.zoom.min * 8) : 3;
+    const multi = /triple|dual wide|double grand|ultra/i.test(piste.label || "");
+    const zmin = natif ? cap.zoom.min : 1;
+    const un = natif ? borne(cap.zoom.min < 1 ? 1 : multi ? cap.zoom.min * 2 : cap.zoom.min, cap.zoom.min, cap.zoom.max) : 1;
+    const zmax = natif ? Math.min(cap.zoom.max, un * 6) : 3;
     const pastille = e.racine.querySelector(".miroir-zoom");
-    let z = zmin, enCours = false, voulu = null;
+    let z = un, enCours = false, voulu = null;
     const appliquer = (x) => {
       z = borne(x, zmin, zmax);
-      const f = z / zmin;
-      pastille.textContent = (f < 1.05 ? "1" : String(Math.round(f * 10) / 10).replace(".", ",")) + "×";
-      try { localStorage.setItem(ZOOM_CLE, String(f)); } catch (err) {}
+      const f = Math.round((z / un) * 10) / 10;
+      pastille.textContent = String(Math.abs(f - Math.round(f)) < 0.05 ? Math.round(f) : f).replace(".", ",") + "×";
       if (!natif) { e.zoom = z; e.video.style.transform = z > 1.001 ? `scale(${z})` : ""; return; }
       voulu = z;
       if (enCours) return;
       enCours = true;
       (async () => { while (voulu != null) { const v = voulu; voulu = null; try { await piste.applyConstraints({ advanced: [{ zoom: v }] }); } catch (err) {} } enCours = false; })();
     };
-    let f0 = 1;
-    try { f0 = Number(localStorage.getItem(ZOOM_CLE)) || 1; } catch (x) {}
-    appliquer(zmin * f0);
-    pastille.addEventListener("click", () => appliquer(z / zmin < 1.05 ? zmin * 2 : zmin));
+    appliquer(un);
+    pastille.addEventListener("click", () => {
+      const f = z / un;
+      appliquer(f > 0.95 && f < 1.9 && un * 2 <= zmax ? un * 2 : f >= 1.9 && zmin < un * 0.95 ? zmin : un);
+    });
     let pince = null;
     const ecartDoigts = (ev) => Math.hypot(ev.touches[0].clientX - ev.touches[1].clientX, ev.touches[0].clientY - ev.touches[1].clientY);
     e.racine.addEventListener("touchstart", (ev) => { if (ev.touches.length === 2) pince = { d: ecartDoigts(ev), z }; }, { passive: true });
@@ -425,7 +437,8 @@ const Miroir = (() => {
       <div class="miroir-bas"><button type="button" class="miroir-zoom" aria-label="Zoom (pince l'écran pour zoomer)">1×</button>
         <div class="miroir-anneau" aria-hidden="true"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="jauge" cx="22" cy="22" r="19"/></svg><span>0</span></div>
         <p class="miroir-consigne" role="status" aria-live="polite">Chargement…</p>
-        <button type="button" class="miroir-prendre" hidden>Prendre quand même</button></div>
+        <div class="miroir-boutons"><button type="button" class="miroir-prendre" hidden>Prendre quand même</button>
+          <button type="button" class="miroir-passer" hidden>Passer</button></div></div>
       <div class="miroir-flash"></div>`;
     racine.querySelector(".miroir-titre b").textContent = titre;
     racine.querySelector(".miroir-titre small").textContent = etape || "";
@@ -436,7 +449,7 @@ const Miroir = (() => {
 
   // ---------- Prendre une vue (face ou profil) ----------
   // → { points, contour, reperes, image: [w, h], mesures, photo (Blob JPEG), qualite } ; null si on ferme.
-  async function capturer({ vue = "face", reference = null, tailleCm, titre, etape, apercu = null }) {
+  async function capturer({ vue = "face", reference = null, tailleCm, titre, etape, apercu = null, passer = false }) {
     fermer();
     const racine = creerEcran(titre || (vue === "face" ? "De face" : "De profil"), etape);
     const e = ecran = { racine, video: racine.querySelector("video"), dessin: racine.querySelector(".miroir-dessin"), voix: voixVoulue(), vue, uv: formeUV(vue, reference), pose: null,
@@ -451,6 +464,8 @@ const Miroir = (() => {
     return new Promise(async (resoudre) => {
       const fin = (r) => { if (ecran === e) fermer(); resoudre(r); };
       racine.querySelector(".miroir-fermer").addEventListener("click", () => fin(null));
+      const bPasser = racine.querySelector(".miroir-passer");
+      if (passer) { bPasser.hidden = false; bPasser.addEventListener("click", () => fin({ vue, passe: true })); }
       const bVoix = racine.querySelector(".miroir-voix");
       // voix coupée : la consigne n'est plus qu'en bulle (pas deux fois le même texte à l'écran)
       const voixAffichee = () => { bVoix.setAttribute("aria-pressed", String(e.voix)); bVoix.textContent = e.voix ? "Voix" : "Bulles"; racine.classList.toggle("bulles", !e.voix); };
