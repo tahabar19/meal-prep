@@ -4670,6 +4670,74 @@ async function envoyerPhotoSilh(blob, nom) {
   return chemin;
 }
 const URLS_SILH = new Map();                       // chemin -> {url, t} : une adresse signée sert 50 minutes
+// Les photos (Taha, 04/12/2026 : « commence à enregistrer les photos ; les 90 derniers jours doivent rester, ensuite,
+// pour ne pas saturer l'historique, une photo tous les 15 jours ») : SILH.donnees.photos = [{date, heure, face, profil}],
+// une par jour (une nouvelle prise le même jour remplace la précédente), indépendante de la référence (refaire sa
+// référence ne les efface pas). Au-delà de 90 jours, la première de chaque tranche de 15 jours reste ; les photos de
+// la référence restent toujours. Les relevés gardent leurs chiffres.
+function photosSilh() {
+  const D = SILH.donnees;
+  if (!Array.isArray(D.photos)) {                                  // la première fois : celles de la référence et des relevés
+    D.photos = [];
+    for (const x of [D.reference, ...(D.releves || [])]) if (x && x.face && x.face.photo)
+      D.photos.push({ date: x.date, heure: x.heure || "", face: x.face.photo, profil: (x.profil && x.profil.photo) || null });
+  }
+  return D.photos;
+}
+function ajouterPhotoSilh(date, heure, face, profil) {
+  if (!face) return;
+  const D = SILH.donnees, ref = D.reference || {}, garde = new Set([ref.face && ref.face.photo, ref.profil && ref.profil.photo]);
+  D.photos = photosSilh().filter(p => p.date !== date || garde.has(p.face)).concat([{ date, heure, face, profil: profil || null }]);
+}
+const jourNum = d => Math.floor(Date.parse(d + "T12:00:00Z") / 864e5);
+async function elaguerPhotosSilh() {
+  const D = SILH.donnees, ref = D.reference || {}, uid = M.moi.uid;
+  const proteges = new Set([ref.face && ref.face.photo, ref.profil && ref.profil.photo].filter(Boolean));
+  const limite = jourNum(isoDuJour()) - 90, tranches = new Set(), garde = [], jette = [];
+  for (const p of photosSilh().slice().sort((a, b) => (a.date + a.heure < b.date + b.heure ? -1 : 1))) {
+    const j = jourNum(p.date), t = Math.floor(j / 15);
+    if (j >= limite || proteges.has(p.face) || !tranches.has(t)) { garde.push(p); if (j < limite) tranches.add(t); }
+    else jette.push(p);
+  }
+  D.photos = garde;
+  const parties = new Set(jette.flatMap(p => [p.face, p.profil]).filter(Boolean));
+  for (const x of D.releves || []) for (const v of ["face", "profil"]) if (x[v] && parties.has(x[v].photo)) x[v].photo = null;
+  // les fichiers que plus rien n'utilise (prises remplacées le même jour, relevés effacés…)
+  const utiles = new Set([...proteges, ...garde.flatMap(p => [p.face, p.profil]), ...(D.releves || []).flatMap(x => [x.face && x.face.photo, x.profil && x.profil.photo])].filter(Boolean));
+  let orphelins = [];
+  try {
+    const { data } = await sb.storage.from("silhouettes").list(uid, { limit: 1000 });
+    orphelins = (data || []).map(f => `${uid}/${f.name}`).filter(c => /\.jpg$/.test(c) && !utiles.has(c));
+  } catch (e) {}
+  const aEffacer = [...parties, ...orphelins].filter(c => !utiles.has(c));
+  if (aEffacer.length) await sb.storage.from("silhouettes").remove(aEffacer).catch(() => {});
+}
+// Agrandir une photo (Taha, 04/12/2026 : « permets-moi de cliquer sur la photo pour l'agrandir ») : un 2e dialogue, par-
+// dessus celui qui est ouvert ; un toucher le ferme.
+function agrandirPhoto(url, legende = "") {
+  if (!url) return;
+  const v = document.createElement("dialog");
+  v.className = "visionneuse";
+  v.setAttribute("aria-label", legende || "Photo");
+  v.innerHTML = `<img alt="${esc(legende)}"><p>${esc(legende)}</p><button type="button" class="visionneuse-fermer" aria-label="Fermer">${icone("x")}</button>`;
+  v.querySelector("img").src = url;
+  v.addEventListener("click", () => v.close());
+  v.addEventListener("close", () => v.remove());
+  document.body.appendChild(v);
+  v.showModal();
+}
+document.addEventListener("click", ev => {
+  const im = ev.target.closest && ev.target.closest("img[data-agrandir]");
+  if (im && im.src) { ev.preventDefault(); agrandirPhoto(im.src, im.dataset.agrandir); }
+});
+async function urlsPhotosSilh(chemins) {                         // plusieurs adresses signées d'un coup
+  const manque = [...new Set(chemins.filter(c => c && !(URLS_SILH.get(c) && Date.now() - URLS_SILH.get(c).t < 50 * 6e4)))];
+  if (manque.length) {
+    const { data } = await sb.storage.from("silhouettes").createSignedUrls(manque, 3600);
+    for (const x of data || []) if (x.signedUrl) URLS_SILH.set(x.path, { url: x.signedUrl, t: Date.now() });
+  }
+  return chemins.map(c => (URLS_SILH.get(c) || {}).url || "");
+}
 async function urlPhotoSilh(chemin) {
   if (!chemin) return "";
   const deja = URLS_SILH.get(chemin);
@@ -4799,7 +4867,10 @@ async function prendreSilhouette({ premiere = false, taille } = {}) {
       // une nouvelle référence repart de zéro : les relevés d'avant ne se comparent plus
       const valeurs = { epaules: face.mesures.largeurs.epaules, ...Miroir.tours(face.mesures, profil && profil.mesures) };
       SILH.donnees = { version: 2, reference: { date, heure, cadre: "nombril", taille_cm: tailleCm, ruban: {}, k: {}, valeurs,
-        face: vueGardee(face, pf), ...(profil ? { profil: vueGardee(profil, pp) } : {}) }, releves: [] };
+        face: vueGardee(face, pf), ...(profil ? { profil: vueGardee(profil, pp) } : {}) }, releves: [],
+        photos: SILH.donnees && Array.isArray(SILH.donnees.photos) ? SILH.donnees.photos : [] };
+      ajouterPhotoSilh(date, heure, pf, pp);
+      await elaguerPhotosSilh();
       await sauverSilhouette();
       montrerReleve(null, { face, profil });
     } else {
@@ -4809,6 +4880,8 @@ async function prendreSilhouette({ premiere = false, taille } = {}) {
       const liste = (SILH.donnees.releves || []).filter(x => x.date !== date);       // un relevé par jour : le dernier
       liste.push(releve);
       SILH.donnees.releves = liste.slice(-400);
+      ajouterPhotoSilh(date, heure, pf, pp);
+      await elaguerPhotosSilh();
       await sauverSilhouette();
       montrerReleve(releve, { face, profil });
     }
@@ -4827,7 +4900,7 @@ async function montrerReleve(releve, vues) {
     : await Promise.all([r0.face, r0.profil].map(v => v && v.photo ? urlPhotoSilh(v.photo) : null));
   d.innerHTML = `<div class="feuille silh-resultat">
     <h2 id="dialogueTitre">${releve ? `Ta silhouette du ${esc(dateCourte(releve.date))}` : "Ta référence est prête"}</h2>
-    <div class="silh-photos">${urls.map((u, i) => u ? `<img src="${u}" alt="${i ? "De profil" : "De face"}">` : "").join("")}</div>
+    <div class="silh-photos">${urls.map((u, i) => u ? `<img src="${u}" alt="${i ? "De profil" : "De face"}" data-agrandir="${i ? "De profil" : "De face"}">` : "").join("")}</div>
     <ul class="silh-mesures">${NIVEAUX_SILH.map(([k, nom, sorte]) => `<li><span>${nom}<small class="discret"> · ${sorte}</small></span><b class="chiffres">${enCm(v[k])}</b>
       ${releve ? `<small class="chiffres">${ecartCm(v[k] != null && ref.valeurs[k] != null ? v[k] - ref.valeurs[k] : null)}${avant && avant.valeurs[k] != null && v[k] != null
         ? ` <span class="discret">(${ecartCm(v[k] - avant.valeurs[k])} depuis le ${esc(dateCourte(avant.date))})</span>` : ""}</small>` : ""}</li>`).join("")}</ul>
@@ -4859,6 +4932,11 @@ function historiqueSilhouette(mesure = "taille", vue = "face") {
       <div class="silh-comparer" id="silhComparer" style="--x:50%"><img class="silh-avant" alt="Ta référence"><img class="silh-apres" alt="Ton dernier relevé"><i aria-hidden="true"></i></div>
       <input type="range" class="silh-curseur" min="0" max="100" value="50" aria-label="Glisser entre avant et après">
       <p class="petit discret silh-dates"><span>${esc(dateCourte(ref.date))}</span><span>${esc(dateCourte(dernier.date))}</span></p>` : ""}
+    ${photosSilh().length ? `<h3 class="silh-sous">Mes photos</h3>
+      <p class="petit discret">Toutes celles des 90 derniers jours, puis une tous les 15 jours. Touche une photo pour l'agrandir.</p>
+      <div class="silh-galerie">${photosSilh().slice().reverse().map(p => `<figure><div>${[["face", "De face"], ["profil", "De profil"]].filter(([v]) => p[v])
+        .map(([v, nom]) => `<img data-chemin="${esc(p[v])}" data-agrandir="${esc(dateCourte(p.date))} · ${nom}" alt="${nom}, ${esc(dateCourte(p.date))}">`).join("")}</div>
+        <figcaption>${esc(dateCourte(p.date))}</figcaption></figure>`).join("")}</div>` : ""}
     <ul class="lignes">${liste.map(r => `<li><button type="button" class="silh-ligne" data-silh="releve" data-date="${r.date}"><b>${esc(dateCourte(r.date))}</b>
         <small class="discret">${esc(resume(r))}</small></button>
         <button type="button" class="effacer" data-silh="oublier" data-date="${r.date}" aria-label="Supprimer le relevé du ${esc(dateCourte(r.date))}">${icone("x")}</button></li>`).join("")}
@@ -4872,6 +4950,8 @@ function historiqueSilhouette(mesure = "taille", vue = "face") {
     series: points.length >= 2 ? [{ nom: nomMesure, couleur: "var(--s1)", marques: true, points }] : [] });
   d.querySelectorAll("[data-silh-mesure]").forEach(b => b.addEventListener("click", () => historiqueSilhouette(b.dataset.silhMesure, vue)));
   d.querySelectorAll("[data-silh-vue]").forEach(b => b.addEventListener("click", () => historiqueSilhouette(mesure, b.dataset.silhVue)));
+  const imgs = [...d.querySelectorAll(".silh-galerie img[data-chemin]")];
+  if (imgs.length) urlsPhotosSilh(imgs.map(i => i.dataset.chemin)).then(u => imgs.forEach((i, k) => { if (u[k]) i.src = u[k]; })).catch(() => {});
   const zone = $("silhComparer");
   if (zone) {
     const curseur = d.querySelector(".silh-curseur");
@@ -4899,6 +4979,7 @@ document.addEventListener("click", async ev => {
     if (!await confirmer({ titre: "Supprimer ce relevé ?", oui: "Supprimer", non: "Garder", texte: "Ses chiffres et ses photos sont effacés." })) return;
     const r = (SILH.donnees.releves || []).find(x => x.date === b.dataset.date);
     SILH.donnees.releves = SILH.donnees.releves.filter(x => x !== r);
+    if (r) SILH.donnees.photos = photosSilh().filter(p => p.face !== (r.face && r.face.photo));
     const chemins = r ? [r.face && r.face.photo, r.profil && r.profil.photo].filter(Boolean) : [];
     if (chemins.length) await sb.storage.from("silhouettes").remove(chemins);
     await sauverSilhouette().catch(e => dire(e.message));

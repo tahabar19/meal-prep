@@ -1029,6 +1029,33 @@ try {
     vrai(!(r.prof > 70), 'la main compte encore dans la profondeur : ' + r.prof);
     vrai(Math.abs(r.tour - r.attendu) < 0.2, 'une profondeur plus grande que la largeur est encore prise : ' + JSON.stringify(r));
   });
+  // Taha, 04/12/2026 : « les 90 derniers jours doivent rester, ensuite une photo tous les 15 jours » + agrandir au toucher
+  await test('Silhouette : photos gardées 90 jours puis une tous les 15 jours, agrandies au toucher', async () => {
+    const r = await B.js(`(async () => {
+      const effaces = [];        // un faux stockage (sb.storage est recréé à chaque lecture : on le masque, puis on le rend)
+      Object.defineProperty(sb, 'storage', { configurable: true, value: { from: () => ({ list: async () => ({ data: [{ name: 'orphelin.jpg' }] }),
+        remove: async (l) => { effaces.push(...l); return {}; } }) } });
+      const jour = k => new Date(Date.now() - k * 864e5).toISOString().slice(0, 10), u = M.moi.uid;
+      const photos = []; for (let k = 200; k >= 0; k--) photos.push({ date: jour(k), heure: '08h00', face: u + '/f' + k + '.jpg', profil: null });
+      SILH.donnees = { reference: { date: jour(200), face: { photo: u + '/f200.jpg' } }, releves: [], photos };
+      try { await elaguerPhotosSilh(); } finally { delete sb.storage; }
+      const l = SILH.donnees.photos, recentes = l.filter(p => jourNum(p.date) >= jourNum(isoDuJour()) - 90).length;
+      const vieilles = l.filter(p => jourNum(p.date) < jourNum(isoDuJour()) - 90);
+      const ecarts = vieilles.slice(1).map((p, i) => jourNum(p.date) - jourNum(vieilles[i].date));
+      SILH.donnees = null;
+      // la visionneuse
+      agrandirPhoto('data:image/gif;base64,R0lGODlhAQABAAAAACw=', 'essai');
+      const ouverte = !!document.querySelector('dialog.visionneuse[open]');
+      document.querySelector('dialog.visionneuse').click();
+      await new Promise(r => setTimeout(r, 100));
+      return { recentes, vieilles: vieilles.length, ref: l.some(p => p.face === u + '/f200.jpg'), ecartMin: Math.min(...ecarts.slice(1)), effaces: effaces.length,
+        orphelin: effaces.includes(u + '/orphelin.jpg'), ouverte, fermee: !document.querySelector('dialog.visionneuse') }; })()`);
+    console.log('        ', JSON.stringify(r));
+    vrai(r.recentes === 91 && r.ref, '90 derniers jours ou référence non gardés : ' + JSON.stringify(r));
+    vrai(r.vieilles >= 7 && r.vieilles <= 9 && r.ecartMin >= 8, 'pas une photo par 15 jours au-delà : ' + JSON.stringify(r));
+    vrai(r.orphelin && r.effaces === 201 - 91 - r.vieilles + 1, 'fichiers non effacés : ' + JSON.stringify(r));
+    vrai(r.ouverte && r.fermee, 'la photo ne s\'agrandit pas ou ne se ferme pas');
+  });
   await test('Silhouette : le profil se passe', async () => {
     const r = await B.js(`(async () => {
       await chargerMiroir();
