@@ -945,17 +945,59 @@ try {
   // Taha, 28/11/2026 : la silhouette en courbes (une mesure au fil des relevés) et l'avant / après avec un curseur
   await test('Silhouette : courbe d\'une mesure, avant / après au curseur', async () => {
     await aller('#/suivi');
-    await B.js(`(() => { SILH.charge = true; SILH.donnees = { reference: { date: '2026-11-01', valeurs: { taille: 86, hanches: 98 }, face: { photo: 'zz/a.jpg' }, profil: { photo: 'zz/b.jpg' } },
-      releves: [{ date: '2026-11-08', valeurs: { taille: 85.4, hanches: 97.6 }, face: { photo: 'zz/c.jpg' }, profil: { photo: 'zz/d.jpg' }, qualite: 1 },
-                { date: '2026-11-15', valeurs: { taille: 84.9, hanches: 97.1 }, face: { photo: 'zz/e.jpg' }, profil: { photo: 'zz/f.jpg' }, qualite: 1 }] };
+    await B.js(`(() => { SILH.charge = true; SILH.donnees = { reference: { date: '2026-11-01', cadre: 'nombril', valeurs: { taille: 86, poitrine: 98 }, face: { photo: 'zz/a.jpg' }, profil: { photo: 'zz/b.jpg' } },
+      releves: [{ date: '2026-11-08', valeurs: { taille: 85.4, poitrine: 97.6 }, face: { photo: 'zz/c.jpg' }, profil: { photo: 'zz/d.jpg' }, qualite: 1 },
+                { date: '2026-11-15', valeurs: { taille: 84.9, poitrine: 97.1 }, face: { photo: 'zz/e.jpg' }, profil: { photo: 'zz/f.jpg' }, qualite: 1 }] };
       historiqueSilhouette(); return true; })()`);
     vrai(await attendre(`!!document.querySelector('#gSilh svg path, #gSilh svg polyline')`, 5000) >= 0, 'pas de courbe du tour de taille');
-    await B.js(`document.querySelector('[data-silh-mesure=hanches]').click()`);
-    vrai(await attendre(`document.querySelector('[data-silh-mesure=hanches]').getAttribute('aria-pressed') === 'true' && !!document.querySelector('#gSilh svg path, #gSilh svg polyline')`, 5000) >= 0,
-      'la courbe ne passe pas aux hanches');
+    await B.js(`document.querySelector('[data-silh-mesure=poitrine]').click()`);
+    vrai(await attendre(`document.querySelector('[data-silh-mesure=poitrine]').getAttribute('aria-pressed') === 'true' && !!document.querySelector('#gSilh svg path, #gSilh svg polyline')`, 5000) >= 0,
+      'la courbe ne passe pas à la poitrine');
     await B.js(`(() => { const c = document.querySelector('.silh-curseur'); c.value = 20; c.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     vrai(await B.js(`document.getElementById('silhComparer').style.getPropertyValue('--x') === '20%'`), 'le curseur avant / après ne bouge pas');
     await B.js(`(document.getElementById('dialogue').close(), SILH.charge = false, SILH.donnees = null, true)`);
+  });
+  // Taha, 04/12/2026 : « il doit juste détecter jusqu'au nombril » + « des notifs pour ceux qui veulent pas la voix »
+  // + « ça zoome trop ». Une photo de test coupée sous le nombril passe pour la caméra ; voix coupée → bulles.
+  await test('Silhouette : haut du corps seulement, bulles sans la voix, sans zoom', async () => {
+    await aller('#/suivi');
+    const r = await B.js(`(async () => {
+      localStorage.setItem('mp-miroir-voix', '0');
+      await chargerMiroir();
+      const img = new Image(); img.crossOrigin = 'anonymous';
+      img.src = 'https://storage.googleapis.com/mediapipe-assets/male_full_height_hands.jpg';
+      await img.decode();
+      const det = await Miroir.charger();
+      const p = det.detectForVideo(img, performance.now()).landmarks[0];
+      const W = img.naturalWidth, H = img.naturalHeight, Sy = (p[11].y + p[12].y) / 2 * H, Sx = (p[11].x + p[12].x) / 2 * W;
+      const T = Sy - (p[7].y + p[8].y) / 2 * H, haut = Sy - 2.2 * T, Hc = 4.8 * T, Wc = Hc * 9 / 16;
+      const toile = document.createElement('canvas'); toile.width = 540; toile.height = 960;
+      const g = toile.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 540, 960);
+      g.drawImage(img, Sx - Wc / 2, haut, Wc, Hc, 0, 0, 540, 960);
+      const url = toile.toDataURL('image/jpeg', 0.92), im2 = new Image(); im2.src = url; await im2.decode();
+      const scene = document.createElement('canvas'); scene.width = 540; scene.height = 960;
+      const tic = () => { scene.getContext('2d').drawImage(im2, 0, 0); };
+      tic(); window.__tic = setInterval(tic, 60);
+      Miroir.source = async () => scene.captureStream(15);
+      window.__res = undefined;
+      Miroir.capturer({ vue: 'face', tailleCm: 178 }).then(x => { window.__res = x; });
+      return true; })()`);
+    vrai(r, 'préparation impossible');
+    vrai(await attendre(`!!document.querySelector('.miroir-bulle')`, 60000) >= 0, 'aucune bulle de consigne avec la voix coupée');
+    vrai(await B.js(`document.querySelector('.miroir-voix').textContent === 'Bulles' && getComputedStyle(document.querySelector('.miroir video')).objectFit === 'contain'`),
+      'bouton « Bulles » ou image entière (sans zoom) absents');
+    const consigne = await B.js(`document.querySelector('.miroir-consigne').textContent`);
+    vrai(!/pieds|en entier/i.test(consigne), 'consigne encore pour le corps entier : ' + consigne);
+    vrai(await attendre(`window.__res !== undefined || !document.querySelector('.miroir-prendre').hidden`, 60000) >= 0, 'ni prise ni « Prendre quand même »');
+    await B.js(`window.__res === undefined && document.querySelector('.miroir-prendre').click(), true`);
+    vrai(await attendre(`window.__res !== undefined`, 30000) >= 0, 'pas de prise');
+    const res = await B.js(`(() => { clearInterval(window.__tic); Miroir.source = null; const x = window.__res;
+      return x && { l: x.mesures.largeurs, cadre: x.reperes.cadre, contour: x.contour.length, rep: x.reperes }; })()`);
+    console.log('        consigne :', consigne, '| mesures :', JSON.stringify(res));
+    vrai(res && res.cadre === 'nombril' && res.contour > 20, 'repères ou contour absents');
+    for (const k of ['epaules', 'poitrine', 'taille']) vrai(res.l[k] > 15 && res.l[k] < 70, `largeur ${k} invraisemblable : ${res.l[k]}`);
+    vrai(!('hanches' in res.l) && !('cuisse' in res.l), 'hanches ou cuisse encore mesurées');
+    await B.js(`localStorage.removeItem('mp-miroir-voix'), true`);
   });
 
   await test('Réglages : rappels cochés puis décochés', async () => {

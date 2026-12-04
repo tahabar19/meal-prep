@@ -2180,7 +2180,7 @@ body::before{opacity:.085}
    une consigne à la fois (écrite et dite), l'anneau qui se remplit quand la pose est la bonne */
 body.miroir-ouvert{overflow:hidden}
 .miroir{position:fixed;inset:0;z-index:100;background:#000;color:#fff;touch-action:none}
-.miroir video,.miroir-dessin{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.miroir video,.miroir-dessin{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .miroir-haut{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:10px;
   padding:calc(10px + env(safe-area-inset-top,0px)) 14px 14px;background:linear-gradient(rgba(0,0,0,.6),transparent)}
 .miroir-fermer{display:grid;place-items:center;flex:none;width:40px;height:40px;border:0;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;cursor:pointer}
@@ -2206,6 +2206,19 @@ body.miroir-ouvert{overflow:hidden}
 .miroir-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
 .miroir.flash .miroir-flash{animation:miroir-flash .45s ease-out}
 @keyframes miroir-flash{from{opacity:.85}to{opacity:0}}
+/* Voix coupée (04/12/2026) : la consigne descend en bulle, comme une notification */
+.miroir-bulles{position:absolute;left:10px;right:10px;top:calc(66px + env(safe-area-inset-top,0px));display:flex;justify-content:center;pointer-events:none;z-index:2}
+.miroir-bulle{display:flex;align-items:center;gap:10px;width:100%;max-width:420px;padding:11px 14px;border-radius:18px;
+  background:rgba(30,30,34,.82);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 8px 24px rgba(0,0,0,.35);
+  animation:miroir-bulle .3s cubic-bezier(.2,.9,.3,1.2)}
+.miroir-bulle i{flex:none;width:10px;height:10px;border-radius:50%;background:#a78bfa}
+.miroir-bulle.ok i{background:var(--accent)}
+.miroir-bulle div{display:flex;flex-direction:column;min-width:0}
+.miroir-bulle b{font-size:.72rem;font-weight:600;opacity:.7;text-transform:uppercase;letter-spacing:.04em}
+.miroir-bulle span{font-size:1rem;font-weight:600;line-height:1.3}
+.miroir-bulle.part{opacity:0;transform:translateY(-14px);transition:opacity .25s,transform .25s}
+@keyframes miroir-bulle{from{opacity:0;transform:translateY(-24px) scale(.96)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.miroir-bulle{animation:none}}
 .silh h2{display:flex;align-items:center;gap:8px}
 .silh h2 .ic{width:20px;height:20px;color:var(--accent)}
 .silh-tete{display:flex;align-items:center;justify-content:space-between;gap:10px}
