@@ -198,7 +198,12 @@ const Miroir = (() => {
       const T = (cle) => tronc(m, w, h, niveau[cle], c, bande) * s;
       out.largeurs = { epaules, poitrine: T("poitrine"), taille: T("taille"), bras: travers(m, w, h, c.libre.ep, c.libre.co, 0.5) * s };
     } else {
-      out.profondeurs = { poitrine: L("poitrine", c.S.x), taille: L("taille", c.S.x) };
+      // Taha, 04/12/2026 : « poitrine 94 cm, l'appli a mis 113,5 » : de profil, l'avant-bras et la main qui tiennent le
+      // téléphone passent devant la poitrine (profondeur lue : 41 cm pour 31 de large). On prend la ligne la plus proche
+      // du niveau de la poitrine que ni un avant-bras ni une main ne traversent.
+      const croise = (y) => c.bras.some((br) => brasX(br.co, br.po, y) != null || Math.abs(y - br.po.y) < 0.5 * c.T);
+      const libre = (y0) => { for (const dy of [0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3]) { const y = y0 + dy * c.T; if (!croise(y)) return largeur(m, w, h, y, c.S.x, bande) * s; } return NaN; };
+      out.profondeurs = { poitrine: libre(niveau.poitrine), taille: L("taille", c.S.x) };
     }
     return out;
   }
@@ -216,7 +221,9 @@ const Miroir = (() => {
   function tours(face, profil, k = {}, rapports = null) {
     const L = face.largeurs || {}, P = (profil && profil.profondeurs) || {}, out = {};
     for (const cle of ["poitrine", "taille"]) {
-      const p = Number.isFinite(P[cle]) ? P[cle] : L[cle] * ((rapports && rapports[cle]) || PROFONDEUR[cle]);
+      // une profondeur plus grande que la largeur n'existe pas (un bras ou le téléphone est passé devant) : on l'oublie
+      const juste = (x) => Number.isFinite(x) && x > 0.4 && x <= 1;
+      const p = Number.isFinite(P[cle]) && juste(P[cle] / L[cle]) ? P[cle] : L[cle] * (rapports && juste(rapports[cle]) ? rapports[cle] : PROFONDEUR[cle]);
       out[cle] = Number.isFinite(L[cle]) && Number.isFinite(p) ? arrondi(ellipse(L[cle], p) * (k[cle] || 1), 1) : null;
     }
     out.bras = Number.isFinite(L.bras) ? arrondi(Math.PI * L.bras * (k.bras || 1), 1) : null;
@@ -260,7 +267,9 @@ const Miroir = (() => {
   // Pour pouvoir dézoomer, l'iPhone propose une caméra « triple » ou « double grand-angle » (avec l'ultra grand-angle) :
   // on la prend quand elle existe. Sinon la caméra arrière ordinaire.
   async function ouvrirCamera() {
-    const base = { width: { ideal: 1920 }, height: { ideal: 1920 }, resizeMode: { ideal: "none" } };
+    // 4:3 comme le capteur (en portrait : 1440 × 1920). Le 04/12 on demandait 1920 × 1920 et l'iPhone rendait un carré
+    // découpé dans l'image : le haut et le bas manquaient (effet zoom).
+    const base = { width: { ideal: 1920 }, height: { ideal: 1440 }, resizeMode: { ideal: "none" } };
     const ordinaire = () => navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, ...base } });
     let flux = await ordinaire();
     try {
