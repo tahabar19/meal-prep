@@ -71,7 +71,8 @@ const Miroir = (() => {
     const libre = poG.y > poD.y ? { ep: epG, co: coG } : { ep: epD, co: coD };
     const angleBras = Math.atan2(Math.abs(libre.co.x - libre.ep.x), Math.max(1, libre.co.y - libre.ep.y)) * 180 / Math.PI;
     const xs = [nez, orG, orD, epG, epD, coG, coD].concat([poG, poD].filter((q) => q.y < h)).map((q) => q.x);
-    return { nez, O, epG, epD, S, N, T, libre, angleBras,
+    const bras = [{ ep: epG, co: coG, po: poG }, { ep: epD, co: coD, po: poD }];
+    return { nez, O, epG, epD, S, N, T, libre, angleBras, bras,
       xmin: Math.min(...xs) - T, xmax: Math.max(...xs) + T,
       epaules: Math.hypot(epD.x - epG.x, epD.y - epG.y), hauteur: T };
   }
@@ -122,8 +123,34 @@ const Miroir = (() => {
     let g = t0, d = t0;
     while (g > -R && val(g - pas) >= 0.5) g -= pas;
     while (d < R && val(d + pas) >= 0.5) d += pas;
-    if (g <= -R || d >= R) return NaN;       // le bras touche le corps : pas de mesure
+    // le bras touche le corps d'un côté (Taha, 04/12/2026 : « il m'a pas calculé le bras ») : deux fois le côté libre,
+    // depuis l'axe du bras (épaule → coude)
+    const a1 = Math.abs(g), a2 = Math.abs(d), petit = Math.min(a1, a2), grand = Math.max(a1, a2);
+    if (g <= -R && d >= R) return NaN;
+    if (g <= -R || d >= R || grand > 1.6 * petit) return 2 * petit + pas;
     return d - g + pas;
+  }
+  // La largeur du tronc à un niveau, sans les bras collés (Taha, 04/12/2026 : « il m'a pas calculé la poitrine ») :
+  // de chaque côté, le bord du masque depuis le milieu des épaules ; si ce bord va jusqu'au bras (le bras touche), ce
+  // côté ne compte pas et l'autre compte double (le tronc est à peu près symétrique). Médiane sur une petite bande.
+  function brasX(a, b, y) { return (y - a.y) * (y - b.y) <= 0 && Math.abs(b.y - a.y) > 1 ? a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) : null; }
+  function tronc(m, w, h, y0, c, bande) {
+    const t = [], mid = c.S.x;
+    for (let k = -bande; k <= bande; k++) {
+      const b = bords(m, w, h, y0 + k, mid);
+      if (!b || b[2]) continue;
+      const y = y0 + k, cotes = [[b[0], -1], [b[1], 1]].map(([x, sens]) => {
+        const moitie = Math.abs(x - mid);
+        for (const br of c.bras) {
+          const ax = brasX(br.ep, br.co, y) ?? brasX(br.co, br.po, y);
+          if (ax != null && (ax - mid) * sens > 0 && moitie > Math.abs(ax - mid) - 0.1 * c.T) return null;   // le bras est collé
+        }
+        return moitie;
+      });
+      const [g, d] = cotes;
+      if (g != null && d != null) t.push(g + d); else if (g != null || d != null) t.push(2 * (g ?? d));
+    }
+    return t.length >= Math.max(1, bande) ? mediane(t) : NaN;
   }
   // Du haut de la tête au bas du corps visible, sur le masque (dans la zone du corps) ; le bas est coupé par l'image.
   function hauteurMasque(m, w, h, xmin, xmax) {
@@ -162,8 +189,8 @@ const Miroir = (() => {
     const out = { echelle: s, hauteur_px: Math.round(c.T) };
     if (vue === "face") {
       const epaules = L("epaules", c.S.x);
-      const tronc = (cle) => { const v = L(cle, c.S.x); return v < epaules * 0.97 ? v : NaN; };   // bras collés : pas de mesure
-      out.largeurs = { epaules, poitrine: tronc("poitrine"), taille: tronc("taille"), bras: travers(m, w, h, c.libre.ep, c.libre.co, 0.5) * s };
+      const T = (cle) => tronc(m, w, h, niveau[cle], c, bande) * s;
+      out.largeurs = { epaules, poitrine: T("poitrine"), taille: T("taille"), bras: travers(m, w, h, c.libre.ep, c.libre.co, 0.5) * s };
     } else {
       out.profondeurs = { poitrine: L("poitrine", c.S.x), taille: L("taille", c.S.x) };
     }
@@ -176,10 +203,15 @@ const Miroir = (() => {
     return out;
   }
   // Les tours (cm) : ellipse largeur × profondeur, puis le recalage du mètre ruban (k) ; le bras : un cercle.
+  // Taha, 04/12/2026 : « de profil c'est très compliqué, je porte le téléphone » : une seule photo, de face. La profondeur
+  // est alors la largeur × un rapport moyen (poitrine 0,75, taille 0,8) ; le mètre ruban recale (k) une fois.
+  const PROFONDEUR = { poitrine: 0.75, taille: 0.8 };
   function tours(face, profil, k = {}) {
-    const L = face.largeurs || {}, P = profil.profondeurs || {}, out = {};
-    for (const cle of ["poitrine", "taille"])
-      out[cle] = Number.isFinite(L[cle]) && Number.isFinite(P[cle]) ? arrondi(ellipse(L[cle], P[cle]) * (k[cle] || 1), 1) : null;
+    const L = face.largeurs || {}, P = (profil && profil.profondeurs) || {}, out = {};
+    for (const cle of ["poitrine", "taille"]) {
+      const p = Number.isFinite(P[cle]) ? P[cle] : L[cle] * PROFONDEUR[cle];
+      out[cle] = Number.isFinite(L[cle]) && Number.isFinite(p) ? arrondi(ellipse(L[cle], p) * (k[cle] || 1), 1) : null;
+    }
     out.bras = Number.isFinite(L.bras) ? arrondi(Math.PI * L.bras * (k.bras || 1), 1) : null;
     return out;
   }
@@ -194,43 +226,20 @@ const Miroir = (() => {
   // Chaque écart a sa tolérance ; la première consigne non tenue s'affiche (et se dit). Sans référence (la première
   // fois), des repères simples : le haut du corps dans l'écran (de la tête au nombril), au milieu, de face (ou de
   // profil), bras libre écarté.
-  // Taha, 04/12/2026 : « je tiens le téléphone avec ma main… laisse-moi zoomer, dézoomer… le miroir de la salle de bain » :
-  // on ne demande plus de reculer (on ne peut pas toujours) mais de zoomer ; plus de consigne sur le bras ni, la
-  // première fois, sur l'inclinaison du téléphone.
-  function consignes(p, w, h, ref, vue, inclinaison) {
+  // Taha, 04/12/2026 : « c'est la silhouette qui doit s'adapter à moi, pas le contraire ». Les mesures se font en
+  // unités du corps (oreilles → épaules) : ni la place dans l'image ni le zoom ne les changent. Il reste seulement :
+  // la tête et le nombril dans l'image, assez grand, et de face.
+  function consignes(p, w, h, ref, vue) {
     if (!p) return { ok: false, texte: "Mets le haut de ton corps dans le miroir", score: 0 };
     const c = corps(p, w, h), vis = (i, j) => Math.max(p[i].visibility ?? 1, j == null ? 0 : (p[j].visibility ?? 1));
-    if (vis(0) < 0.4 || p[0].y < 0.08) return { ok: false, texte: "Dézoome un peu : ta tête doit être dans l'écran", score: 5 };
-    if (vis(11, 12) < 0.5) return { ok: false, texte: "Mets tes épaules dans l'écran", score: 5 };
-    const bas = (c.S.y + (NOMBRIL + 0.3) * c.T) / h;                   // juste sous le nombril
-    if (bas > 1) return { ok: false, score: 5, texte: (c.S.y - 1.7 * c.T) / h > 0.15
-      ? "Baisse un peu le téléphone : ton nombril doit être dans l'écran" : "Dézoome un peu : ton nombril doit être dans l'écran" };
-    const r = ref && ref.reperes && ref.reperes.cadre === CADRE ? ref.reperes : null, ici = reperes(p, w, h, inclinaison);
-    const regles = [];
-    const ecart = (d, tol, plus, moins) => regles.push({ d, tol, texte: d > 0 ? plus : moins });
-    if (r) {
-      ecart(ici.hauteur / r.hauteur - 1, 0.05, "Dézoome un peu", "Zoome un peu");
-      ecart(ici.cx - r.cx, 0.04, "Bouge le téléphone un peu vers la droite", "Bouge le téléphone un peu vers la gauche");
-      ecart(ici.cy - r.cy, 0.04, "Baisse un peu le téléphone", "Monte un peu le téléphone");
-      if (ici.inclinaison != null && r.inclinaison != null)
-        ecart(ici.inclinaison - r.inclinaison, 10, "Penche le haut du téléphone vers le miroir", "Penche le haut du téléphone vers toi");
-    } else {
-      ecart(ici.hauteur < 0.13 ? ici.hauteur - 0.13 : ici.hauteur > 0.3 ? ici.hauteur - 0.3 : 0, 0.001, "Dézoome un peu", "Zoome un peu");
-      ecart(ici.cx - 0.5, 0.1, "Bouge le téléphone un peu vers la droite", "Bouge le téléphone un peu vers la gauche");
-    }
-    if (vue === "face") {
-      if (r) ecart(ici.face - r.face, 0.18, "Mets-toi face au miroir, comme la première fois", "Mets-toi bien de face au miroir");
-      else ecart(ici.face < 1.1 ? ici.face - 1.1 : 0, 0.001, "", "Mets-toi bien de face au miroir");
-    } else {
-      if (r) ecart(ici.face - r.face, 0.22, "Tourne-toi encore un peu : bien de profil", "Tourne-toi un peu moins");
-      else ecart(ici.face > 0.75 ? ici.face - 0.75 : 0, 0.001, "Tourne-toi d'un quart : bien de profil", "");
-    }
-    if (r) ecart(ici.tete - r.tete, 0.15, "Lève un peu la tête", "Baisse un peu la tête");
-    let score = 0;
-    for (const x of regles) score += borne(1 - Math.abs(x.d) / (2 * Math.max(x.tol, 0.02)), 0, 1);
-    score = Math.round((100 * score) / Math.max(1, regles.length));
-    const faux = regles.find((x) => Math.abs(x.d) > x.tol);
-    return faux ? { ok: false, texte: faux.texte, score: Math.min(score, 94) } : { ok: true, texte: "Parfait, ne bouge plus", score: 100 };
+    if (vis(0) < 0.4 || p[0].y < 0.04) return { ok: false, texte: "Dézoome un peu : ta tête doit être dans l'écran", score: 20 };
+    if (vis(11, 12) < 0.5) return { ok: false, texte: "Mets tes épaules dans l'écran", score: 20 };
+    if ((c.S.y + (NOMBRIL + 0.3) * c.T) / h > 1) return { ok: false, score: 40, texte: "Dézoome un peu : ton nombril doit être dans l'écran" };
+    if (c.T / h < 0.09) return { ok: false, score: 60, texte: "Zoome un peu" };
+    const face = c.epaules / c.T, r = ref && ref.reperes && ref.reperes.cadre === CADRE ? ref.reperes : null;
+    if (vue === "face" && face < (r ? r.face - 0.25 : 1.1)) return { ok: false, score: 80, texte: "Mets-toi bien de face au miroir" };
+    if (vue !== "face" && face > 0.75) return { ok: false, score: 80, texte: "Tourne-toi d'un quart : bien de profil" };
+    return { ok: true, texte: "Parfait, ne bouge plus", score: 100 };
   }
   // Ce qui se compare d'un jour à l'autre (sans unité) : taille du corps dans l'image, place, inclinaison, rotation,
   // bras, tête (le nez par rapport aux oreilles).
@@ -268,33 +277,29 @@ const Miroir = (() => {
     try { cap = piste.getCapabilities ? piste.getCapabilities() : {}; } catch (x) {}
     const natif = !!(cap.zoom && cap.zoom.max > cap.zoom.min);
     const zmin = natif ? cap.zoom.min : 1, zmax = natif ? Math.min(cap.zoom.max, cap.zoom.min * 8) : 3;
-    const curseur = e.racine.querySelector(".miroir-zoom input");
-    let enCours = false, voulu = null;
-    const appliquer = (v) => {
-      v = borne(Number(v) || 0, 0, 100);
-      curseur.value = String(v);
-      try { localStorage.setItem(ZOOM_CLE, String(Math.round(v))); } catch (x) {}
-      const z = zmin * Math.pow(zmax / zmin, v / 100);
+    const pastille = e.racine.querySelector(".miroir-zoom");
+    let z = zmin, enCours = false, voulu = null;
+    const appliquer = (x) => {
+      z = borne(x, zmin, zmax);
+      const f = z / zmin;
+      pastille.textContent = (f < 1.05 ? "1" : String(Math.round(f * 10) / 10).replace(".", ",")) + "×";
+      try { localStorage.setItem(ZOOM_CLE, String(f)); } catch (err) {}
       if (!natif) { e.zoom = z; e.video.style.transform = z > 1.001 ? `scale(${z})` : ""; return; }
       voulu = z;
       if (enCours) return;
       enCours = true;
-      (async () => { while (voulu != null) { const x = voulu; voulu = null; try { await piste.applyConstraints({ advanced: [{ zoom: x }] }); } catch (err) {} } enCours = false; })();
+      (async () => { while (voulu != null) { const v = voulu; voulu = null; try { await piste.applyConstraints({ advanced: [{ zoom: v }] }); } catch (err) {} } enCours = false; })();
     };
-    let depart = 0;
-    try { depart = Number(localStorage.getItem(ZOOM_CLE)) || 0; } catch (x) {}
-    appliquer(depart);
-    curseur.addEventListener("input", () => appliquer(curseur.value));
-    e.racine.querySelectorAll("[data-zoom]").forEach((b) => b.addEventListener("click", () => appliquer(Number(curseur.value) + Number(b.dataset.zoom) * 12)));
-    // pincer l'écran
+    let f0 = 1;
+    try { f0 = Number(localStorage.getItem(ZOOM_CLE)) || 1; } catch (x) {}
+    appliquer(zmin * f0);
+    pastille.addEventListener("click", () => appliquer(z / zmin < 1.05 ? zmin * 2 : zmin));
     let pince = null;
     const ecartDoigts = (ev) => Math.hypot(ev.touches[0].clientX - ev.touches[1].clientX, ev.touches[0].clientY - ev.touches[1].clientY);
-    e.racine.addEventListener("touchstart", (ev) => { if (ev.touches.length === 2) pince = { d: ecartDoigts(ev), v: Number(curseur.value) }; }, { passive: true });
-    e.racine.addEventListener("touchmove", (ev) => {
-      if (!pince || ev.touches.length !== 2) return;
-      appliquer(pince.v + (100 * Math.log(ecartDoigts(ev) / pince.d)) / Math.log(zmax / zmin));
-    }, { passive: true });
+    e.racine.addEventListener("touchstart", (ev) => { if (ev.touches.length === 2) pince = { d: ecartDoigts(ev), z }; }, { passive: true });
+    e.racine.addEventListener("touchmove", (ev) => { if (pince && ev.touches.length === 2) appliquer(pince.z * ecartDoigts(ev) / pince.d); }, { passive: true });
     e.racine.addEventListener("touchend", (ev) => { if (ev.touches.length < 2) pince = null; }, { passive: true });
+    e.zoomer = appliquer;
   }
   // L'image que l'on analyse : la vidéo, ou son milieu quand on zoome l'image.
   function image(e) {
@@ -360,52 +365,51 @@ const Miroir = (() => {
     const k = Math.min(cw / vw, ch / vh), ox = (cw - vw * k) / 2, oy = (ch - vh * k) / 2;
     return (x, y) => [ox + x * vw * k, oy + y * vh * k];
   }
-  // La forme à reproduire, la première fois (pas encore de référence) : un buste dessiné, de la tête au nombril, à la
-  // place visée par les consignes (milieu, épaules à 40 % de la hauteur, unité T = 1/5 de l'image). Unités : T, depuis
-  // le milieu des épaules. Côté droit (face) : le gauche est son reflet.
-  // Sans les bras : une main tient le téléphone, l'autre fait ce qu'elle veut.
-  const BUSTE_FACE = [[0.25, -0.55], [0.3, -0.15], [0.75, 0], [1.08, 0.12], [1.2, 0.4], [1.08, 0.8], [0.95, 1.3], [0.85, 1.9], [0.88, 2.55]];
+  // La forme en pointillés, en unités T depuis le milieu des épaules : la 1re fois un buste dessiné (sans les bras : une
+  // main tient le téléphone), ensuite le contour de la référence. Elle se pose sur le corps détecté (elle suit, lissée) ;
+  // sans corps détecté, au milieu de l'écran.
+  const BUSTE_FACE = [[0.25, -0.55], [0.3, -0.15], [0.7, 0], [1, 0.12], [1.1, 0.4], [0.98, 0.8], [0.86, 1.3], [0.78, 1.9], [0.8, 2.55]];
   const BUSTE_PROFIL = [[0.18, -0.46], [0.25, -0.1], [0.6, 0.4], [0.7, 0.9], [0.6, 1.4], [0.62, 2], [0.6, 2.55], [-0.5, 2.55], [-0.45, 1.8],
     [-0.55, 1], [-0.6, 0.4], [-0.45, 0], [-0.22, -0.3], [-0.16, -0.52]];
-  // La tête : un arc d'ellipse, d'un côté du cou à l'autre en passant par le haut (un seul trait, sans ligne au menton).
   const arc = (cx, cy, rx, ry, a0, a1) => { const t = []; for (let k = 0; k <= 24; k++) { const a = (a0 + (a1 - a0) * k / 24) * Math.PI / 180; t.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]); } return t; };
-  function gabarit(vue, w, h) {
-    const T = 0.2 * h, cx = 0.5 * w, cy = 0.4 * h, P = ([u, v]) => [(cx + u * T) / w, (cy + v * T) / h];
-    const pts = vue === "face"
+  function formeUV(vue, ref) {
+    if (ref && ref.contour && ref.contour.length > 2 && ref.points && ref.image) {
+      const [W, H] = ref.image, q = ref.points, Sx = (q[11][0] + q[12][0]) / 2 * W, Sy = (q[11][1] + q[12][1]) / 2 * H;
+      const T = Math.max(1, Sy - (q[7][1] + q[8][1]) / 2 * H);
+      return ref.contour.map(([x, y]) => [(x * W - Sx) / T, (y * H - Sy) / T]);
+    }
+    return vue === "face"
       ? BUSTE_FACE.concat(BUSTE_FACE.slice().reverse().map(([u, v]) => [-u, v])).concat(arc(0, -1.05, 0.45, 0.6, 124, 416))
       : BUSTE_PROFIL.concat(arc(0.08, -1.05, 0.5, 0.6, 118.7, 438));
-    return { corps: pts.map(P) };
   }
-  // Un tracé (contour de la référence, ou gabarit) dans la fonction de coordonnées « ec ».
-  function tracer(g, ec, modele, w, h) {
-    g.beginPath();
-    const pts = modele.contour || modele.corps;
-    pts.forEach(([x, y], i) => { const [a, b] = ec(x, y); i ? g.lineTo(a, b) : g.moveTo(a, b); });
-    g.closePath();
-  }
-  function modeleDe(e) {
-    if (e.ref && e.ref.contour && e.ref.contour.length > 2) return { contour: e.ref.contour };
-    return gabarit(e.vue, e.video.videoWidth || 9, e.video.videoHeight || 16);
-  }
+  function tracer(g, uv, place) { g.beginPath(); uv.forEach(([u, v], i) => { const [a, b] = place(u, v); i ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); }
   function dessiner(e) {
     const cv = e.dessin, dpr = window.devicePixelRatio || 1, cw = cv.clientWidth, ch = cv.clientHeight;
     if (cv.width !== Math.round(cw * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
     const g = cv.getContext("2d");
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, cw, ch);
-    tracer(g, versEcran(e), modeleDe(e));
+    const ec = versEcran(e), w = e.imgW || e.video.videoWidth || 9, h = e.imgH || e.video.videoHeight || 16;
+    const P = e.pose || { x: 0.5 * w, y: 0.4 * h, T: 0.2 * h };
+    tracer(g, e.uv, (u, v) => ec((P.x + u * P.T) / w, (P.y + v * P.T) / h));
     g.setLineDash([8, 8]); g.lineWidth = 3; g.lineJoin = "round"; g.strokeStyle = "rgba(255,255,255,.92)";
     g.shadowColor = "rgba(0,0,0,.65)"; g.shadowBlur = 5; g.stroke(); g.shadowBlur = 0; g.setLineDash([]);
   }
-  // En haut à droite : la forme à reproduire (la photo de référence, sinon le buste dessiné, plein).
+  // La place du corps, lissée (la forme ne tremble pas) ; oubliée après 1 s sans corps.
+  function suivre(e, p, w, h, t) {
+    if (!p) { if (e.pose && t - e.poseA > 1000) e.pose = null; return; }
+    const c = corps(p, w, h), a = e.pose ? 0.35 : 1;
+    e.pose = e.pose ? { x: e.pose.x + (c.S.x - e.pose.x) * a, y: e.pose.y + (c.S.y - e.pose.y) * a, T: e.pose.T + (c.T - e.pose.T) * a } : { x: c.S.x, y: c.S.y, T: c.T };
+    e.poseA = t; e.imgW = w; e.imgH = h;
+  }
+  // En haut à droite : la forme (la photo de référence, sinon le buste dessiné, plein).
   function vignette(e, apercu) {
     const zone = e.racine.querySelector(".miroir-modele");
     if (apercu) { const im = document.createElement("img"); im.alt = ""; im.src = apercu; zone.appendChild(im); return; }
-    const w = e.video.videoWidth || 9, h = e.video.videoHeight || 16, L = 84, H = Math.round(L * h / w);
-    const cv = document.createElement("canvas"), dpr = window.devicePixelRatio || 1;
+    const L = 84, H = 150, cv = document.createElement("canvas"), dpr = window.devicePixelRatio || 1;
     cv.width = L * dpr; cv.height = H * dpr; cv.style.width = L + "px"; cv.style.height = H + "px";
     const g = cv.getContext("2d"); g.scale(dpr, dpr);
-    tracer(g, (x, y) => [x * L, y * H], modeleDe(e));
+    tracer(g, e.uv, (u, v) => [L / 2 + u * 30, 52 + v * 30]);
     g.fillStyle = "rgba(255,255,255,.9)"; g.fill();
     zone.appendChild(cv);
   }
@@ -418,8 +422,7 @@ const Miroir = (() => {
         <div class="miroir-titre"><b></b><small></small></div><button type="button" class="miroir-voix" aria-pressed="true">Voix</button></div>
       <div class="miroir-modele" aria-label="La forme à reproduire"></div>
       <div class="miroir-bulles" aria-hidden="true"></div>
-      <div class="miroir-bas"><div class="miroir-zoom"><button type="button" data-zoom="-1" aria-label="Dézoomer">−</button>
-          <input type="range" min="0" max="100" step="1" value="0" aria-label="Zoom"><button type="button" data-zoom="1" aria-label="Zoomer">+</button></div>
+      <div class="miroir-bas"><button type="button" class="miroir-zoom" aria-label="Zoom (pince l'écran pour zoomer)">1×</button>
         <div class="miroir-anneau" aria-hidden="true"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle class="jauge" cx="22" cy="22" r="19"/></svg><span>0</span></div>
         <p class="miroir-consigne" role="status" aria-live="polite">Chargement…</p>
         <button type="button" class="miroir-prendre" hidden>Prendre quand même</button></div>
@@ -436,7 +439,7 @@ const Miroir = (() => {
   async function capturer({ vue = "face", reference = null, tailleCm, titre, etape, apercu = null }) {
     fermer();
     const racine = creerEcran(titre || (vue === "face" ? "De face" : "De profil"), etape);
-    const e = ecran = { racine, video: racine.querySelector("video"), dessin: racine.querySelector(".miroir-dessin"), voix: voixVoulue(), vue, ref: reference,
+    const e = ecran = { racine, video: racine.querySelector("video"), dessin: racine.querySelector(".miroir-dessin"), voix: voixVoulue(), vue, uv: formeUV(vue, reference), pose: null,
       dit: "", ditA: 0, inclinaison: null, fini: false };
     const consigne = racine.querySelector(".miroir-consigne"), anneau = racine.querySelector(".miroir-anneau");
     const montrer = (texte, score) => {
@@ -493,7 +496,8 @@ const Miroir = (() => {
         }
         const p = res.landmarks && res.landmarks[0];
         const masque = res.segmentationMasks && res.segmentationMasks[0];
-        const c = consignes(p, w, h, reference, vue, e.inclinaison);
+        const c = consignes(p, w, h, reference, vue);
+        suivre(e, p, w, h, t);
         const ok = c.ok || forcer;
         if (rafale) {
           if (p && masque && (ok || rafale.forcee)) {
