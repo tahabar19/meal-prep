@@ -2203,6 +2203,10 @@ body.miroir-ouvert{overflow:hidden}
 .miroir-prendre{min-height:38px;padding:0 16px;border:1px solid rgba(255,255,255,.5);border-radius:var(--r-pilule);background:rgba(0,0,0,.4);
   color:#fff;font:inherit;font-size:.85rem;cursor:pointer}
 .miroir-prendre[hidden]{display:none}
+.miroir-boutons{display:flex;gap:10px;justify-content:center}
+.miroir-passer{min-height:38px;padding:0 16px;border:1px solid rgba(255,255,255,.5);border-radius:var(--r-pilule);background:rgba(0,0,0,.4);
+  color:#fff;font:inherit;font-size:.85rem;cursor:pointer}
+.miroir-passer[hidden]{display:none}
 .miroir-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
 .miroir.flash .miroir-flash{animation:miroir-flash .45s ease-out}
 @keyframes miroir-flash{from{opacity:.85}to{opacity:0}}
