@@ -141,7 +141,10 @@ const Miroir = (() => {
   function brasX(a, b, y) { return (y - a.y) * (y - b.y) <= 0 && Math.abs(b.y - a.y) > 1 ? a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) : null; }
   // Taha, 04/12/2026 (2e fois : « il a pas donné la poitrine ») : avec le téléphone en main, les DEUX bras touchent le
   // tronc. Le bord trouvé est alors le dehors du bras : le bras étant à peu près symétrique autour de son axe, le
-  // dedans du bras (= le bord du tronc) est à 2 × axe − bord. Un côté coupé par l'image : l'autre compte double.
+  // dedans du bras est à 2 × axe − bord. Mais (3e fois : « très loin sur la poitrine », 27,7 cm de large au lieu
+  // d'environ 33) le bras libre pend souvent DEVANT le côté du tronc : son dedans est alors à l'intérieur du tronc et
+  // ce côté sort trop petit. Un côté collé vaut donc au moins l'autre côté (le tronc est à peu près symétrique) ; un
+  // côté libre (le masque s'arrête avant le bras) est exact. Un côté coupé par l'image prend la valeur de l'autre.
   function tronc(m, w, h, y0, c, bande) {
     const t = [], mid = c.S.x;
     for (let k = -bande; k <= bande; k++) {
@@ -149,17 +152,20 @@ const Miroir = (() => {
       if (!b) continue;
       const cotes = [[b[0], -1, b[3]], [b[1], 1, b[4]]].map(([x, sens, coupe]) => {
         if (coupe) return null;
-        let moitie = Math.abs(x - mid);
+        let moitie = Math.abs(x - mid), colle = false;
         for (const br of c.bras) {
           const ax = brasX(br.ep, br.co, y) ?? brasX(br.co, br.po, y);
           if (ax == null || (ax - mid) * sens <= 0) continue;
           const axe = Math.abs(ax - mid);
-          if (moitie > axe - 0.1 * c.T) moitie = 2 * axe - moitie;          // le bras est collé : son dedans
+          if (moitie > axe - 0.1 * c.T) { moitie = 2 * axe - moitie; colle = true; }   // le bras est collé : son dedans
         }
-        return moitie > 0.3 * c.T ? moitie : null;
+        return moitie > 0.3 * c.T ? { moitie, colle } : null;
       });
       const [g, d] = cotes;
-      if (g != null && d != null) t.push(g + d); else if (g != null || d != null) t.push(2 * (g ?? d));
+      if (!g && !d) continue;
+      if (!g || !d) { t.push(2 * (g || d).moitie); continue; }
+      const G = g.colle ? Math.max(g.moitie, d.moitie) : g.moitie, D = d.colle ? Math.max(d.moitie, g.moitie) : d.moitie;
+      t.push(G + D);
     }
     return t.length >= Math.max(1, bande) ? mediane(t) : NaN;
   }
@@ -206,7 +212,10 @@ const Miroir = (() => {
       // Taha, 04/12/2026 : « poitrine 94 cm, l'appli a mis 113,5 » : de profil, l'avant-bras et la main qui tiennent le
       // téléphone passent devant la poitrine (profondeur lue : 41 cm pour 31 de large). On prend la ligne la plus proche
       // du niveau de la poitrine que ni un avant-bras ni une main ne traversent.
-      const croise = (y) => c.bras.some((br) => brasX(br.co, br.po, y) != null || Math.abs(y - br.po.y) < 0.5 * c.T);
+      // le bras qui tient le téléphone (poignet le plus haut) : tout le bras compte (le haut du bras passe aussi devant,
+      // 3e fois : profondeur 35,7 pour 27,7 de large) ; l'autre, qui pend le long du tronc : l'avant-bras et la main
+      const tel = c.bras[0].po.y < c.bras[1].po.y ? c.bras[0] : c.bras[1];
+      const croise = (y) => brasX(tel.ep, tel.co, y) != null || c.bras.some((br) => brasX(br.co, br.po, y) != null || Math.abs(y - br.po.y) < 0.5 * c.T);
       const libre = (y0) => { for (const dy of [0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3]) { const y = y0 + dy * c.T; if (!croise(y)) return largeur(m, w, h, y, c.S.x, bande) * s; } return NaN; };
       out.profondeurs = { poitrine: libre(niveau.poitrine), taille: L("taille", c.S.x) };
     }
@@ -227,7 +236,7 @@ const Miroir = (() => {
     const L = face.largeurs || {}, P = (profil && profil.profondeurs) || {}, out = {};
     for (const cle of ["poitrine", "taille"]) {
       // une profondeur plus grande que la largeur n'existe pas (un bras ou le téléphone est passé devant) : on l'oublie
-      const juste = (x) => Number.isFinite(x) && x > 0.4 && x <= 1;
+      const juste = (x) => Number.isFinite(x) && x >= 0.5 && x <= 0.95;      // poitrine et taille : 0,6 à 0,9 en général
       const p = Number.isFinite(P[cle]) && juste(P[cle] / L[cle]) ? P[cle] : L[cle] * (rapports && juste(rapports[cle]) ? rapports[cle] : PROFONDEUR[cle]);
       out[cle] = Number.isFinite(L[cle]) && Number.isFinite(p) ? arrondi(ellipse(L[cle], p) * (k[cle] || 1), 1) : null;
     }
