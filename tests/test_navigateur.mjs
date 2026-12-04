@@ -1057,11 +1057,20 @@ try {
       const s = 0.105 * 178 / 60, x = Miroir.mesurer('face', p, m, w, h, 178);
       // l'épaule du bras qui tient le téléphone monte (30 px) : la règle ne doit pas bouger
       p[11] = pt(130, 170); const y = Miroir.mesurer('face', p, m, w, h, 178);
-      return { poitrine: x.largeurs.poitrine / s, taille: x.largeurs.taille / s, bras: x.largeurs.bras / s, echelle: y.echelle / x.echelle }; })()`);
+      // 3e fois (« très loin sur la poitrine ») : le bras libre pend DEVANT le côté du tronc, l'autre est écarté
+      const m2 = new Float32Array(w * h), r2 = (x0, x1, y0, y1) => { for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) m2[yy * w + xx] = 1; };
+      for (let yy = 80; yy < 180; yy++) for (let xx = 165; xx < 235; xx++) if (((xx - 200) / 35) ** 2 + ((yy - 130) / 50) ** 2 <= 1) m2[yy * w + xx] = 1;
+      r2(185, 215, 175, 200); r2(150, 250, 200, h);
+      for (let yy = 200; yy < 450; yy++) { const xg = 130 + 25 * (yy - 200) / 130, xd = 270 + 15 * (yy - 200) / 130; r2(Math.round(xg - 20), Math.round(xg + 20), yy, yy + 1); r2(Math.round(xd - 15), Math.round(xd + 15), yy, yy + 1); }
+      const q = Array.from({ length: 33 }, () => pt(200, 500));
+      Object.assign(q, { 0: pt(200, 135), 7: pt(180, 140), 8: pt(220, 140), 11: pt(130, 200), 12: pt(270, 200), 13: pt(155, 330), 14: pt(285, 330), 15: pt(160, 450), 16: pt(300, 300) });
+      const z = Miroir.mesurer('face', q, m2, w, h, 178);
+      return { poitrine: x.largeurs.poitrine / s, taille: x.largeurs.taille / s, bras: x.largeurs.bras / s, echelle: y.echelle / x.echelle, devant: z.largeurs.poitrine / s }; })()`);
     console.log('        en pixels :', JSON.stringify(r));
     vrai(Math.abs(r.poitrine - 100) < 3 && Math.abs(r.taille - 100) < 3, 'tronc mal mesuré : ' + JSON.stringify(r));
     vrai(Math.abs(r.bras - 40) < 3, 'bras mal mesuré : ' + JSON.stringify(r));
     vrai(Math.abs(r.echelle - 1) < 0.001, 'l\'épaule levée change la règle : ' + r.echelle);
+    vrai(Math.abs(r.devant - 100) < 4, 'bras libre devant le tronc : poitrine fausse : ' + r.devant);
   });
   // Taha, 04/12/2026 : « l'appli mesure ; la première fois le mètre ruban, c'est juste pour s'assurer que les chiffres
   // sont bons » : écart ≤ 1,5 cm → l'appli garde son chiffre ; au-delà, elle se recale.
