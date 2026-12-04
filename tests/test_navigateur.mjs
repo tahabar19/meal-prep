@@ -995,6 +995,8 @@ try {
     vrai(await B.js(`document.querySelector('.miroir video').style.transform === '' && !document.querySelector('.miroir-zoom input, [data-zoom]')`), 'le zoom ne revient pas, ou boutons encore là');
     const consigne = await B.js(`document.querySelector('.miroir-consigne').textContent`);
     vrai(!/pieds|en entier/i.test(consigne), 'consigne encore pour le corps entier : ' + consigne);
+    vrai(await attendre(`/Souffle tout l'air/.test(document.querySelector('.miroir-bulle span') ? document.querySelector('.miroir-bulle span').textContent : '') || window.__res !== undefined`, 60000) >= 0,
+      'pas de « Souffle tout l\'air » avant la photo');
     vrai(await attendre(`window.__res !== undefined || !document.querySelector('.miroir-prendre').hidden`, 60000) >= 0, 'ni prise ni « Prendre quand même »');
     await B.js(`window.__res === undefined && document.querySelector('.miroir-prendre').click(), true`);
     vrai(await attendre(`window.__res !== undefined`, 30000) >= 0, 'pas de prise');
@@ -1053,10 +1055,13 @@ try {
       const p = Array.from({ length: 33 }, () => pt(200, 500));
       Object.assign(p, { 0: pt(200, 135), 7: pt(180, 140), 8: pt(220, 140), 11: pt(130, 200), 12: pt(270, 200), 13: pt(130, 330), 14: pt(270, 330), 15: pt(130, 450), 16: pt(270, 450) });
       const s = 0.105 * 178 / 60, x = Miroir.mesurer('face', p, m, w, h, 178);
-      return { poitrine: x.largeurs.poitrine / s, taille: x.largeurs.taille / s, bras: x.largeurs.bras / s }; })()`);
+      // l'épaule du bras qui tient le téléphone monte (30 px) : la règle ne doit pas bouger
+      p[11] = pt(130, 170); const y = Miroir.mesurer('face', p, m, w, h, 178);
+      return { poitrine: x.largeurs.poitrine / s, taille: x.largeurs.taille / s, bras: x.largeurs.bras / s, echelle: y.echelle / x.echelle }; })()`);
     console.log('        en pixels :', JSON.stringify(r));
     vrai(Math.abs(r.poitrine - 100) < 3 && Math.abs(r.taille - 100) < 3, 'tronc mal mesuré : ' + JSON.stringify(r));
     vrai(Math.abs(r.bras - 40) < 3, 'bras mal mesuré : ' + JSON.stringify(r));
+    vrai(Math.abs(r.echelle - 1) < 0.001, 'l\'épaule levée change la règle : ' + r.echelle);
   });
   // Taha, 04/12/2026 : « l'appli mesure ; la première fois le mètre ruban, c'est juste pour s'assurer que les chiffres
   // sont bons » : écart ≤ 1,5 cm → l'appli garde son chiffre ; au-delà, elle se recale.
