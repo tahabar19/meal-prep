@@ -18,7 +18,8 @@ const Miroir = (() => {
   const VISION = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
   const MODELE = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task";
   const RAFALE = 7;                     // images mesurées à la prise (médiane : moins de bruit)
-  const TENUE_MS = 1200;                // la bonne pose tenue ce temps-là avant la prise
+  const TENUE_MS = 700;                 // la bonne pose tenue ce temps-là avant de demander de souffler
+  const SOUFFLE_MS = 3000;              // Taha, 04/12/2026 : « demande de faire zafir (souffler), ventre vide, puis la photo »
   const TETE = 0.105;                   // oreilles → épaules, en part de la hauteur de la personne
   const NOMBRIL = 2.1;                  // épaules → nombril, en unités oreilles → épaules
   const CADRE = "nombril";              // marque des références prises ainsi (les anciennes allaient aux pieds)
@@ -64,7 +65,11 @@ const Miroir = (() => {
   function corps(p, w, h) {
     const P = (i) => ({ x: p[i].x * w, y: p[i].y * h, v: p[i].visibility == null ? 1 : p[i].visibility });
     const nez = P(0), orG = P(7), orD = P(8), epG = P(11), epD = P(12), coG = P(13), coD = P(14), poG = P(15), poD = P(16);
-    const S = { x: moy(epG.x, epD.x), y: moy(epG.y, epD.y) }, O = { x: moy(orG.x, orD.x), y: moy(orG.y, orD.y) };
+    // Taha, 04/12/2026 (« compare les 2 dernières prises, c'est immense ») : le bras qui tient le téléphone fait monter son
+    // épaule (37 px sur 350 sur sa photo de départ) et de combien change d'une prise à l'autre : avec le milieu des
+    // épaules, la règle (oreilles → épaules) variait de ±5 % et toutes les mesures avec (épaules 43,1 puis 47,1 cm en
+    // 10 min). On prend donc l'épaule la plus basse (celle du bras libre, détendue) pour la hauteur des épaules.
+    const S = { x: moy(epG.x, epD.x), y: Math.max(epG.y, epD.y) }, O = { x: moy(orG.x, orD.x), y: moy(orG.y, orD.y) };
     const T = Math.max(1, S.y - O.y);
     const N = { x: S.x, y: S.y + NOMBRIL * T };                        // le nombril (estimé)
     // le bras libre : celui dont le poignet est le plus bas (l'autre tient le téléphone)
@@ -395,7 +400,7 @@ const Miroir = (() => {
   const arc = (cx, cy, rx, ry, a0, a1) => { const t = []; for (let k = 0; k <= 24; k++) { const a = (a0 + (a1 - a0) * k / 24) * Math.PI / 180; t.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]); } return t; };
   function formeUV(vue, ref) {
     if (ref && ref.contour && ref.contour.length > 2 && ref.points && ref.image) {
-      const [W, H] = ref.image, q = ref.points, Sx = (q[11][0] + q[12][0]) / 2 * W, Sy = (q[11][1] + q[12][1]) / 2 * H;
+      const [W, H] = ref.image, q = ref.points, Sx = (q[11][0] + q[12][0]) / 2 * W, Sy = Math.max(q[11][1], q[12][1]) * H;
       const T = Math.max(1, Sy - (q[7][1] + q[8][1]) / 2 * H);
       return ref.contour.map(([x, y]) => [(x * W - Sx) / T, (y * H - Sy) / T]);
     }
@@ -505,7 +510,7 @@ const Miroir = (() => {
       if (e.fini) return resoudre(null);
       const prendre = racine.querySelector(".miroir-prendre");
       const vu = { texte: "", cand: "", a: 0 };
-      let dernier = 0, okDepuis = 0, rafale = null, debut = performance.now(), forcer = false, dernierTemps = 0;
+      let souffle = 0, dernierOk = 0, dernier = 0, okDepuis = 0, rafale = null, debut = performance.now(), forcer = false, dernierTemps = 0;
       prendre.addEventListener("click", () => { forcer = true; });
       const boucle = async (t) => {
         if (e.fini) return;
@@ -555,8 +560,17 @@ const Miroir = (() => {
           if (c.ok || !vu.texte || t - vu.a > 500) vu.texte = c.texte;
           montrer(vu.texte, c.score);
           dire(e, vu.texte);
-          if (c.ok) { if (!okDepuis) okDepuis = t; } else okDepuis = 0;
-          if ((okDepuis && t - okDepuis > TENUE_MS) || forcer) { rafale = { mesures: [], forcee: forcer && !c.ok }; forcer = false; montrer("Ne bouge plus…", 100); }
+          if (c.ok) { if (!okDepuis) okDepuis = t; dernierOk = t; } else okDepuis = 0;
+          // la pose est bonne : « souffle tout l'air » (compte à rebours sur l'anneau), puis la rafale, ventre vide ; si la
+          // pose se perd pendant ce temps, on recommence
+          if (souffle && !c.ok && !forcer && t - dernierOk > 600) { souffle = 0; }
+          if (!souffle && ((okDepuis && t - okDepuis > TENUE_MS) || forcer)) { souffle = t; dire(e, "Souffle tout l'air, ventre relâché", true, true); }
+          if (souffle) {
+            const reste = Math.ceil((SOUFFLE_MS - (t - souffle)) / 1000);
+            if (!c.ok && !forcer) okDepuis = 0;
+            montrer("Souffle tout l'air, ventre relâché…", 100); anneau.querySelector("span").textContent = String(Math.max(1, reste));
+            if (t - souffle >= SOUFFLE_MS) { rafale = { mesures: [], forcee: forcer && !c.ok }; forcer = false; souffle = 0; montrer("Ne bouge plus…", 100); }
+          }
           prendre.hidden = !(t - debut > 25000 && p);
         }
         requestAnimationFrame(boucle);

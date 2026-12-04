@@ -4717,7 +4717,8 @@ function silhouetteDebut() {
     <p class="petit discret">L'appli mesure toute seule sur les photos. Ta hauteur lui sert de règle.</p>
     <div class="champ"><label for="slTaille">Ta hauteur, en cm</label><input id="slTaille" inputmode="decimal" value="${esc(i.taille_cm || "")}" autocomplete="off"></div>
     <p class="petit discret silh-conseils">Le miroir de la salle de bain suffit. De face, de la tête au nombril, le téléphone sur le côté.
-      Pince l'écran pour zoomer. Une photo de face, puis de profil (tu peux passer le profil) : elles se prennent toutes seules.</p>
+      Pince l'écran pour zoomer. Une photo de face, puis de profil (tu peux passer le profil) : elles se prennent toutes seules, après
+      « souffle tout l'air ». Le plus fiable : le matin, avant de manger.</p>
     <small id="eSl" class="erreur" role="alert" style="display:block;color:var(--critique)"></small>
     <div class="actions pied"><button class="bouton second" type="button" value="non">Annuler</button><button class="bouton" type="submit">${icone("camera")}C'est parti</button></div></form>`;
   d.querySelector("[value=non]").addEventListener("click", () => d.close("non"));
