@@ -999,6 +999,26 @@ try {
     vrai(!('hanches' in res.l) && !('cuisse' in res.l), 'hanches ou cuisse encore mesurées');
     await B.js(`localStorage.removeItem('mp-miroir-voix'), true`);
   });
+  // Taha, 04/12/2026 : « l'appli mesure ; la première fois le mètre ruban, c'est juste pour s'assurer que les chiffres
+  // sont bons » : écart ≤ 1,5 cm → l'appli garde son chiffre ; au-delà, elle se recale.
+  await test('Silhouette : vérifier au mètre ruban', async () => {
+    await aller('#/suivi');
+    const app = await B.js(`(async () => { await chargerMiroir(); window.__sauver = sauverSilhouette; sauverSilhouette = async () => {};
+      SILH.charge = true; SILH.donnees = { version: 2, reference: { date: '2026-12-01', cadre: 'nombril', taille_cm: 178, ruban: {}, k: {}, valeurs: {},
+        face: { mesures: { largeurs: { epaules: 40, poitrine: 30, taille: 28, bras: 10 } }, photo: 'zz/a.jpg' },
+        profil: { mesures: { profondeurs: { poitrine: 22, taille: 20 } }, photo: 'zz/b.jpg' } }, releves: [] };
+      verifierSilhouette(); return Miroir.tours(SILH.donnees.reference.face.mesures, SILH.donnees.reference.profil.mesures); })()`);
+    const tape = (cle, v) => B.js(`(() => { const c = document.getElementById('sv-${cle}'); c.value = '${v}'; c.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await tape('poitrine', String(app.poitrine + 1).replace('.', ','));
+    await tape('taille', String(app.taille + 6));
+    vrai(await B.js(`document.querySelector('[data-ecart=poitrine]').classList.contains('bon') && document.querySelector('[data-ecart=taille]').classList.contains('loin')`),
+      'écarts mal affichés');
+    await B.js(`document.querySelector('#dialogue form').requestSubmit(), true`);
+    await att(300);
+    const ref = await B.js(`(() => { const r = SILH.donnees.reference; sauverSilhouette = window.__sauver; SILH.charge = false; SILH.donnees = null; return r; })()`);
+    vrai(!ref.k.poitrine && ref.k.taille > 1, 'recalage faux : ' + JSON.stringify(ref.k));
+    vrai(ref.valeurs.poitrine === app.poitrine && Math.abs(ref.valeurs.taille - (app.taille + 6)) < 0.2, 'valeurs fausses : ' + JSON.stringify(ref.valeurs));
+  });
 
   await test('Réglages : rappels cochés puis décochés', async () => {
     await aller('#/reglages');
