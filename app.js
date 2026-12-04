@@ -4684,8 +4684,8 @@ function blocSilhouette() {
       compare : épaules, poitrine, taille, bras. Seulement le haut du corps, jusqu'au nombril.</p>
     <button type="button" class="bouton second" data-silh="debut">${icone("camera")}Commencer</button></section>`;
   if (refAncienne(ref)) return `<section class="bloc silh suivi-petit" aria-labelledby="tSilh"><h2 id="tSilh">${icone("person")}Ma silhouette au miroir</h2>
-    <p class="petit discret">Nouveau : la photo ne prend plus que le haut du corps, jusqu'au nombril. Refais ta référence une fois (mètre ruban et
-      deux photos) pour reprendre les comparaisons.</p>
+    <p class="petit discret">Nouveau : la photo ne prend plus que le haut du corps, jusqu'au nombril. Refais tes deux photos une fois
+      pour reprendre les comparaisons.</p>
     <div class="actions"><button type="button" class="bouton second" data-silh="refaire">${icone("camera")}Refaire ma référence</button>
       ${(d.releves || []).length ? `<button type="button" class="lien" data-silh="histo">Ancien historique</button>` : ""}</div></section>`;
   const releves = d.releves || [], dernier = releves[releves.length - 1] || null;
@@ -4698,35 +4698,75 @@ function blocSilhouette() {
     <button type="button" class="bouton" data-silh="jour">${icone("camera")}Prendre ma silhouette du jour</button></section>`;
 }
 
-// La première fois : les mesures au mètre ruban (elles recalent les tours), puis face et profil.
+// La première fois (Taha, 04/12/2026 : « l'appli mesure, comme sur l'iPhone ; la première fois le mètre ruban, c'est
+// juste pour s'assurer que les chiffres sont bons ») : seulement sa hauteur (la règle des photos), puis face et profil ;
+// l'appli donne ses chiffres, et le mètre ruban les vérifie ensuite (verifierSilhouette).
 function silhouetteDebut() {
-  const d = $("dialogue"), i = E.profil.identite || {}, ruban = (SILH.donnees && SILH.donnees.reference && SILH.donnees.reference.ruban) || {};
-  const champ = (id, nom, aide, v = "") => `<div class="champ"><label for="${id}">${nom}</label><input id="${id}" inputmode="decimal" value="${esc(v)}" autocomplete="off"><small>${aide}</small></div>`;
+  const d = $("dialogue"), i = E.profil.identite || {};
   d.innerHTML = `<form class="feuille formulaire silh-form" novalidate>
-    <h2 id="dialogueTitre">Tes mesures au mètre ruban</h2>
-    <p class="petit discret">Une seule fois : elles règlent les calculs de l'appli. Mètre bien à plat, sans serrer. Laisse vide ce que tu n'as pas.</p>
-    ${champ("slTaille", "Ta hauteur, en cm", "Elle donne l'échelle des photos.", i.taille_cm || "")}
-    <div class="silh-ruban">${champ("slPoitrine", "Poitrine", "Au plus large", ruban.poitrine || "")}${champ("slTour", "Tour de taille", "Au nombril", ruban.taille || "")}
-      ${champ("slBras", "Bras", "Au milieu, détendu", ruban.bras || "")}</div>
-    <p class="petit discret silh-conseils">Ensuite, devant un miroir, seulement le haut du corps (de la tête au nombril) : tenue près du corps
-      ou torse nu, un bras un peu écarté, l'autre tient le téléphone à hauteur du visage (caméra vers le miroir). Une photo de face, puis de profil.</p>
+    <h2 id="dialogueTitre">Ma silhouette au miroir</h2>
+    <p class="petit discret">L'appli mesure toute seule sur les photos. Ta hauteur lui sert de règle.</p>
+    <div class="champ"><label for="slTaille">Ta hauteur, en cm</label><input id="slTaille" inputmode="decimal" value="${esc(i.taille_cm || "")}" autocomplete="off"></div>
+    <p class="petit discret silh-conseils">Devant un miroir, de la tête au nombril, tenue près du corps. Un bras un peu écarté, l'autre tient le
+      téléphone. Une photo de face, puis de profil : elles se prennent toutes seules.</p>
     <small id="eSl" class="erreur" role="alert" style="display:block;color:var(--critique)"></small>
-    <div class="actions pied"><button class="bouton second" type="button" value="non">Annuler</button><button class="bouton" type="submit">${icone("camera")}Continuer</button></div></form>`;
+    <div class="actions pied"><button class="bouton second" type="button" value="non">Annuler</button><button class="bouton" type="submit">${icone("camera")}C'est parti</button></div></form>`;
   d.querySelector("[value=non]").addEventListener("click", () => d.close("non"));
   d.querySelector("form").addEventListener("submit", ev => {
     ev.preventDefault();
     debloquerMiroir();                                           // dans le toucher : voix et inclinaison (iPhone)
-    const n = id => { const x = Number(String($(id).value).replace(",", ".")); return x > 0 ? x : null; };
-    const taille = n("slTaille");
-    if (!taille || taille < 120 || taille > 230) { $("eSl").textContent = "Ta hauteur en cm (entre 120 et 230)."; return; }
-    const ruban = { poitrine: n("slPoitrine"), taille: n("slTour"), bras: n("slBras") };
+    const taille = Number(String($("slTaille").value).replace(",", "."));
+    if (!(taille >= 120 && taille <= 230)) { $("eSl").textContent = "Ta hauteur en cm (entre 120 et 230)."; return; }
     d.close("oui");
-    prendreSilhouette({ premiere: true, taille, ruban });
+    prendreSilhouette({ premiere: true, taille });
+  });
+  if (!d.open) d.showModal();
+}
+// Vérifier au mètre ruban : les chiffres de l'appli à côté de ceux du ruban, l'écart, et un recalage si l'écart dépasse
+// 1,5 cm (l'appli se corrige pour la suite). Une fois après la référence ; possible ensuite depuis la référence.
+function verifierSilhouette() {
+  const d = $("dialogue"), ref = SILH.donnees.reference;
+  const brut = Miroir.tours(ref.face.mesures, ref.profil.mesures), ruban = ref.ruban || {};
+  const appli = { epaules: ref.face.mesures.largeurs.epaules, ...brut };
+  const lignes = NIVEAUX_SILH.filter(([k]) => k !== "epaules" && appli[k] != null);
+  d.innerHTML = `<form class="feuille formulaire silh-form" novalidate>
+    <h2 id="dialogueTitre">Vérifier au mètre ruban</h2>
+    <p class="petit discret">Mesure-toi et compare avec l'appli. Mètre à plat, sans serrer. Laisse vide ce que tu ne mesures pas.</p>
+    <ul class="silh-verif">${lignes.map(([k, nom]) => `<li><label for="sv-${k}"><b>${nom}</b><small class="discret">${{ poitrine: "au plus large", taille: "au nombril", bras: "au milieu, détendu" }[k] || ""}</small></label>
+      <span class="chiffres">Appli : ${enCm(appli[k])}</span>
+      <input id="sv-${k}" data-cle="${k}" inputmode="decimal" placeholder="Ruban" value="${esc(ruban[k] || "")}" autocomplete="off" aria-label="${nom} au mètre ruban, en cm">
+      <small class="silh-ecart chiffres" data-ecart="${k}"></small></li>`).join("")}</ul>
+    <div class="actions pied"><button class="bouton second" type="button" value="non">Plus tard</button><button class="bouton" type="submit">Valider</button></div></form>`;
+  const lire = c => { const x = Number(String(c.value).replace(",", ".")); return x > 0 ? x : null; };
+  const montrerEcart = c => {
+    const k = c.dataset.cle, v = lire(c), e = d.querySelector(`[data-ecart="${k}"]`);
+    if (v == null) { e.textContent = ""; e.className = "silh-ecart chiffres"; return; }
+    const ec = appli[k] - v, bon = Math.abs(ec) <= 1.5;
+    e.textContent = bon ? "✓ bon" : `écart ${ec > 0 ? "+" : "−"}${virgule(Math.round(Math.abs(ec) * 2) / 2)} cm : l'appli se corrigera`;
+    e.className = "silh-ecart chiffres" + (bon ? " bon" : " loin");
+  };
+  d.querySelectorAll("[data-cle]").forEach(c => { montrerEcart(c); c.addEventListener("input", () => montrerEcart(c)); });
+  d.querySelector("[value=non]").addEventListener("click", () => d.close("non"));
+  d.querySelector("form").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const r = {}, k = {};
+    d.querySelectorAll("[data-cle]").forEach(c => { const v = lire(c); if (v != null) r[c.dataset.cle] = v; });
+    for (const [cle, v] of Object.entries(Miroir.calibrer(r, ref.face.mesures, ref.profil.mesures)))
+      if (Math.abs(appli[cle] - r[cle]) > 1.5) k[cle] = v;                // assez proche : l'appli garde son chiffre
+    ref.ruban = r; ref.k = k;
+    ref.valeurs = { epaules: appli.epaules, ...Miroir.tours(ref.face.mesures, ref.profil.mesures, k) };
+    for (const x of SILH.donnees.releves || []) if (x.face && x.profil && x.face.mesures && x.profil.mesures)
+      x.valeurs = { epaules: x.face.mesures.largeurs.epaules, ...Miroir.tours(x.face.mesures, x.profil.mesures, k) };
+    d.close("oui");
+    await sauverSilhouette().catch(e => dire(e.message));
+    const n = Object.keys(r).length, corr = Object.keys(k).length;
+    dire(!n ? "Rien à vérifier." : !corr ? "Les chiffres de l'appli sont bons." : `${corr} mesure${corr > 1 ? "s" : ""} corrigée${corr > 1 ? "s" : ""} : l'appli s'est recalée sur ton mètre ruban.`);
+    rendre();
   });
   if (!d.open) d.showModal();
 }
 // Face puis profil ; la première fois, ils deviennent la référence, ensuite un relevé comparé à elle.
-async function prendreSilhouette({ premiere = false, taille, ruban = {} } = {}) {
+async function prendreSilhouette({ premiere = false, taille } = {}) {
   if (SILH.occupe) return;
   SILH.occupe = true;
   try {
@@ -4742,12 +4782,10 @@ async function prendreSilhouette({ premiere = false, taille, ruban = {} } = {}) 
     const date = isoDuJour(), heure = new Date().toTimeString().slice(0, 5).replace(":", "h");
     const [pf, pp] = await Promise.all([envoyerPhotoSilh(face.photo, `${date}-${heure}-face`), envoyerPhotoSilh(profil.photo, `${date}-${heure}-profil`)]);
     if (premiere) {
-      const k = Miroir.calibrer(ruban, face.mesures, profil.mesures);
-      const valeurs = { epaules: face.mesures.largeurs.epaules, ...Miroir.tours(face.mesures, profil.mesures, k) };
-      // le mètre ruban règle k ; la référence reste l'estimation recalée (= le mètre ruban, sauf recalage borné) :
-      // ainsi les jours suivants se comparent à elle sans décalage
+      // les chiffres de l'appli seule ; le mètre ruban les vérifie ensuite (verifierSilhouette)
       // une nouvelle référence repart de zéro : les relevés d'avant ne se comparent plus
-      SILH.donnees = { version: 2, reference: { date, heure, cadre: "nombril", taille_cm: tailleCm, ruban, k, valeurs,
+      const valeurs = { epaules: face.mesures.largeurs.epaules, ...Miroir.tours(face.mesures, profil.mesures) };
+      SILH.donnees = { version: 2, reference: { date, heure, cadre: "nombril", taille_cm: tailleCm, ruban: {}, k: {}, valeurs,
         face: vueGardee(face, pf), profil: vueGardee(profil, pp) }, releves: [] };
       await sauverSilhouette();
       montrerReleve(null, { face, profil });
@@ -4779,11 +4817,14 @@ async function montrerReleve(releve, vues) {
     <ul class="silh-mesures">${NIVEAUX_SILH.map(([k, nom, sorte]) => `<li><span>${nom}<small class="discret"> · ${sorte}</small></span><b class="chiffres">${enCm(v[k])}</b>
       ${releve ? `<small class="chiffres">${ecartCm(v[k] != null && ref.valeurs[k] != null ? v[k] - ref.valeurs[k] : null)}${avant && avant.valeurs[k] != null && v[k] != null
         ? ` <span class="discret">(${ecartCm(v[k] - avant.valeurs[k])} depuis le ${esc(dateCourte(avant.date))})</span>` : ""}</small>` : ""}</li>`).join("")}</ul>
+    ${releve ? "" : `<p class="petit">${ref.ruban && Object.keys(ref.ruban).length ? "Vérifié au mètre ruban." : "Mesuré par l'appli. Vérifie une fois au mètre ruban que ses chiffres sont bons."}</p>`}
     <p class="petit discret">${releve ? `Comparé à ta référence du ${esc(dateCourte(ref.date))}` : "Les prochaines fois, l'appli te remet dans cette pose et compare"}<br>
       Précision : environ 1 cm. Même tenue, même heure et même lumière pour comparer.</p>
     ${releve && releve.qualite < 1 ? `<p class="petit discret">Prise faite sans la bonne pose : chiffres moins sûrs.</p>` : ""}
-    <div class="actions pied"><button class="bouton" type="button" value="ok">Fermer</button></div></div>`;
+    <div class="actions pied">${releve ? "" : `<button class="bouton second" type="button" value="verif">Vérifier au mètre ruban</button>`}<button class="bouton" type="button" value="ok">Fermer</button></div></div>`;
   d.querySelector("[value=ok]").addEventListener("click", () => d.close("oui"));
+  const bv = d.querySelector("[value=verif]");
+  if (bv) bv.addEventListener("click", () => chargerMiroir().then(verifierSilhouette, e => dire(e.message)));
   if (!d.open) d.showModal();
 }
 // Historique (Taha, 28/11/2026 : « silhouette en courbes ») : la courbe d'une mesure au fil des semaines, puis la
@@ -4807,7 +4848,7 @@ function historiqueSilhouette(mesure = "taille", vue = "face") {
     <ul class="lignes">${liste.map(r => `<li><button type="button" class="silh-ligne" data-silh="releve" data-date="${r.date}"><b>${esc(dateCourte(r.date))}</b>
         <small class="discret">${esc(resume(r))}</small></button>
         <button type="button" class="effacer" data-silh="oublier" data-date="${r.date}" aria-label="Supprimer le relevé du ${esc(dateCourte(r.date))}">${icone("x")}</button></li>`).join("")}
-      <li><button type="button" class="silh-ligne" data-silh="reference"><b>Référence · ${esc(dateCourte(ref.date))}</b><small class="discret">au mètre ruban et en photos</small></button></li></ul>
+      <li><button type="button" class="silh-ligne" data-silh="reference"><b>Référence · ${esc(dateCourte(ref.date))}</b><small class="discret">tes photos de départ</small></button></li></ul>
     <p style="margin:14px 0 0"><button type="button" class="lien" data-silh="refaire">Refaire ma référence</button></p>
     <div class="actions pied"><button class="bouton second" type="button" value="ok">Fermer</button></div></div>`;
   d.querySelector("[value=ok]").addEventListener("click", () => d.close("oui"));
@@ -4833,7 +4874,7 @@ document.addEventListener("click", async ev => {
   const quoi = b.dataset.silh;
   if (quoi === "debut" || quoi === "refaire") {
     if (quoi === "refaire" && !await confirmer({ titre: "Refaire ta référence ?", oui: "Refaire", non: "Garder",
-      texte: "Tu reprends tes mesures au mètre ruban et tes deux photos. Les relevés d'avant ne seront plus comparés." })) return;
+      texte: "Tu reprends tes deux photos. Les relevés d'avant ne seront plus comparés." })) return;
     return silhouetteDebut();
   }
   if (quoi === "jour") { debloquerMiroir(); return prendreSilhouette(); }
