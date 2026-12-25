@@ -318,15 +318,94 @@ function blocObjectifAuto() {
     ${actif && a.delta ? `<p class="petit">Ajustement en cours : <b>${a.delta > 0 ? "+" : "−"}${nombre(Math.abs(a.delta))} kcal par jour</b></p>` : ""}
     ${actif && a.code ? `<p class="petit discret">${texteObjectifSemaine(a)}</p>` : ""}</div>`;
 }
-// Premier jour d'un nouveau compte (Taha, 28/11/2026) : une carte, une seule fois, pour savoir quoi toucher.
-// « accueil » est posé par la création du profil (web.creer_profil) ; « Compris » l'efface (/api/reglages).
-function carteAccueil() {
-  if (!E.reglages || !E.reglages.accueil || autreProfil()) return "";
-  return `<div class="accueil-carte" role="status"><p class="accueil-titre">${icone("couverts")}<b>Bienvenue${E.profil && E.profil.nom ? ` ${esc(E.profil.nom)}` : ""} !</b></p>
-    <ul><li>Touche un plat pour le voir, le changer ou le cocher quand tu l'as mangé.</li>
-      <li>La case + ajoute ce que tu as mangé en plus.</li>
-      <li>Suivi : ton poids et tes mesures.</li></ul>
-    <button type="button" class="bouton" data-action="accueilVu">Compris</button></div>`;
+// La visite (Taha, 25/12/2026) : à la première ouverture, une fenêtre explique chaque rubrique ; une fois par compte,
+// anciens comptes compris. « visite » (reglages_site.json) garde le numéro de la visite vue : augmenter VISITE la remontre
+// à tout le monde. Elle remplace la carte de bienvenue du 28/11.
+const VISITE = 1;
+const ETAPES_VISITE = [
+  { id: "semaine", phrase: "Tes repas d'aujourd'hui, choisis pour ton objectif.", points: [
+    "Touche un plat pour le voir, le changer, ou dire que tu l'as mangé.",
+    "La case + ajoute ce que tu as mangé en plus : écris-le ou prends une photo.",
+    "En haut, le vert montre ce que tu as mangé, le gris ce qui est prévu."] },
+  { id: "catalogue", phrase: "Tous les plats de l'appli, et les tiens.", points: [
+    "Cherche un plat par son nom, ou avec les filtres.",
+    "Crée ton plat : écris-le, ou colle le lien d'une recette (TikTok, Instagram, YouTube).",
+    "Un plat tout prêt ? Scanne son code-barres."] },
+  { id: "stock", phrase: "Ce que tu as à la maison.", points: [
+    "Ajoute tes produits : une photo du frigo, le ticket de caisse, le code-barres, ou écris-les.",
+    "Quand tu dis « J'ai mangé », les ingrédients sortent du stock tout seuls.",
+    "Dans Courses, tu trouves ta liste et ce qu'il est le plus utile d'acheter."] },
+  { id: "avancement", phrase: "Où tu en es par rapport à ton objectif.", points: [
+    "Tes calories, protéines, glucides, lipides et fibres.",
+    "Regarde le jour, la semaine ou le mois."] },
+  { id: "vitamines", phrase: "Ce que tes repas t'apportent, et ce qui manque.", points: [
+    "Pour 10 vitamines : ce que tu as mangé, comparé à ton besoin.",
+    "Regarde un jour, une semaine ou un mois."] },
+  { id: "suivi", phrase: "Ton poids et tes mesures.", points: [
+    "Note ton poids, tes biceps, tes hanches et ton torse quand tu veux.",
+    "Les courbes montrent comment tu évolues.",
+    "C'est privé : ta famille ne le voit pas."] },
+  { id: "profil", phrase: "Le bouton tout en haut : tes objectifs et tes réglages.", points: [
+    "Dans Réglages : ce que tu ne manges pas, tes objectifs, les rappels et la langue.",
+    "Avec Ma famille, vous mangez les mêmes plats, chacun avec ses quantités.",
+    "Tu peux revoir cette visite ici, quand tu veux."] },
+];
+const cleVisite = () => `mp-visite-${typeof M !== "undefined" && M.uid ? M.uid : E.profil.id}`;
+let visiteOuverte = "", minuteurVisite = 0;
+function proposerVisite() {
+  clearTimeout(minuteurVisite);
+  if (!E || !E.reglages || !E.profil || !enSuivi() || autreProfil() || (E.reglages.visite || 0) >= VISITE || visiteOuverte === cleVisite()) return;
+  try { if (Number(localStorage.getItem(cleVisite())) >= VISITE) return; } catch (e) {}
+  minuteurVisite = setTimeout(() => {
+    // Après l'animation d'ouverture, et jamais par-dessus autre chose (un plat ouvert, un texte en train d'être écrit).
+    const occupe = $("ouverture") || $("dialogue").open || document.querySelector(".carte-fond, .auth") || (document.activeElement && document.activeElement.matches("input, textarea, select"));
+    if (occupe) return proposerVisite();
+    visite();
+  }, 400);
+}
+function visite() {
+  const d = $("dialogue"), lieux = [...ONGLETS_FLEMMARD, { id: "profil", nom: "Profil", icone: "user-circle" }], cle = cleVisite();
+  let k = 0, depart = null;
+  visiteOuverte = cle;
+  const lieu = (o, i) => `<button type="button" data-vi="${i}" aria-label="${o.nom}"${i === k ? ' aria-current="step"' : ""}>${
+    icone(i === k && ICONES[o.icone + "-fill"] ? o.icone + "-fill" : o.icone)}${o.id === "profil" ? `<span>${o.nom}</span>` : ""}</button>`;
+  const dessiner = focus => {
+    const e = ETAPES_VISITE[k], o = lieux.find(x => x.id === e.id), fin = k === ETAPES_VISITE.length - 1;
+    d.innerHTML = `<div class="feuille visite">
+      <div class="rp-tete"><p class="rp-sur"><span>Découvre l'appli</span> <span class="chiffres">${k + 1}/${ETAPES_VISITE.length}</span></p>
+        <button type="button" class="rp-fermer" data-vi-fin aria-label="Fermer">${icone("x")}</button></div>
+      <div class="vi-ecran"><div class="vi-haut"><i aria-hidden="true"></i>${lieu(lieux[6], 6)}</div>
+        <div class="vi-milieu" aria-hidden="true">${icone(ICONES[o.icone + "-fill"] ? o.icone + "-fill" : o.icone)}</div>
+        <div class="vi-bas">${lieux.slice(0, 6).map(lieu).join("")}</div></div>
+      <div class="vi-texte"><h2 id="dialogueTitre" tabindex="-1">${o.nom}</h2><p>${e.phrase}</p>
+        <ul>${e.points.map(p => `<li>${icone("check")}<span>${p}</span></li>`).join("")}</ul></div>
+      <div class="actions"><button type="button" class="bouton second" ${k ? `data-vi="${k - 1}"` : "data-vi-fin"}>${k ? "Retour" : "Passer"}</button>
+        <button type="button" class="bouton" ${fin ? "data-vi-fin" : `data-vi="${k + 1}"`}>${fin ? "C'est parti" : "Suivant"}</button></div></div>`;
+    d.querySelectorAll("[data-vi]").forEach(b => b.addEventListener("click", () => aller(Number(b.dataset.vi))));
+    d.querySelectorAll("[data-vi-fin]").forEach(b => b.addEventListener("click", () => d.close("non")));
+    const v = d.querySelector(".visite");
+    v.addEventListener("touchstart", ev => { const p = ev.touches[0]; depart = [p.clientX, p.clientY]; }, { passive: true });
+    v.addEventListener("touchend", ev => {                          // glisser d'une rubrique à l'autre
+      if (!depart) return;
+      const p = ev.changedTouches[0], dx = p.clientX - depart[0], dy = p.clientY - depart[1];
+      depart = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) aller(k + ((dx < 0) !== (document.documentElement.dir === "rtl") ? 1 : -1));
+    }, { passive: true });
+    if (focus) $("dialogueTitre").focus({ preventScroll: true });
+  };
+  const aller = i => { if (i < 0 || i >= ETAPES_VISITE.length || i === k) return; k = i; dessiner(true); };
+  const vue = () => {
+    if (d.open) return;                                            // la fermeture tardive d'une fenêtre d'avant
+    d.removeEventListener("close", vue);
+    try { localStorage.setItem(cle, String(VISITE)); } catch (e) {}
+    if (!E || !E.reglages || cle !== cleVisite() || (E.reglages.visite || 0) >= VISITE) return;
+    E.reglages.visite = VISITE;
+    fetch("/api/reglages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visite: VISITE }) }).catch(() => {});
+  };
+  d.addEventListener("close", vue);
+  dessiner(false);
+  if (!d.open) d.showModal();
+  $("dialogueTitre").focus({ preventScroll: true });
 }
 function alerteFamille() {
   const a = demandesFamille();
@@ -3067,7 +3146,8 @@ function vueProfilFlemmard() {
     ${E.utilisateur.admin ? lien("#/profils", "users", "Profils", "") : ""}
   </ul>
   ${lienAndroid()}
-  <p style="margin-top:18px"><button class="bouton sobre" data-action="deconnexion">${icone("sign-out")}Se déconnecter</button></p>
+  <p class="profil-bas"><button class="bouton sobre" data-action="deconnexion">${icone("sign-out")}Se déconnecter</button>
+    ${autreProfil() ? "" : `<button type="button" class="bouton sobre" data-action="revoirVisite">${icone("eye")}<span>Revoir la visite</span></button>`}</p>
   ${typeof VERSION === "string" ? `<p class="petit discret" style="margin-top:6px;font-size:.7rem;opacity:.6">Version ${esc(VERSION.replace(/^(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)\d\d$/, "du $3/$2 à $4:$5"))} · écran ${innerHeight}/${screen.height}, trou ${getComputedStyle(document.documentElement).getPropertyValue("--trou-bas").trim() || "0px"}</p>` : ""}`;
 }
 // « Suivi de conso » (Taha, 23/11/2026 : « voir la consommation de chaque user, pour juger la facturation ») :
@@ -4158,7 +4238,6 @@ function vueJourSuivi(params) {
     ${choixProfils()}
     ${dec === 1 ? `<p class="petit discret" style="margin:-2px 0 12px">Provisoire : les quantités de demain se règlent demain matin, d'après ce que tu auras vraiment mangé aujourd'hui.</p>` : ""}
     ${dec === 0 ? alerteFamille() : ""}
-    ${dec === 0 ? carteAccueil() : ""}
     ${dec === 0 ? carteObjectifSemaine() : ""}
     ${jaugesDuJour(j, o, mangeJour)}
     <p class="reste-jour">${reste}</p>
@@ -5670,12 +5749,13 @@ function rendre() {
   const suivi = $("suivi");
   if (suivi) suivi.scrollTop = suivi.scrollHeight;
   clearTimeout(minuteur);
+  proposerVisite();
   if (E.tache.etat === "en cours") minuteur = setTimeout(async () => { if (await appel("/api/etat") === true) rendre(); }, 3000);
 }
 
 /* ------------------------------------------------------------ actions */
 const ACTIONS = {
-  accueilVu: () => agir("/api/reglages", { accueil: false }, ""),
+  revoirVisite: () => visite(),
   coursesFamille: () => coursesFamille(),
   objectifLu: () => agir("/api/objectif/auto", { lu: true }, ""),
   objectifAnnuler: () => agir("/api/objectif/auto", { annuler: true }, "Annulé : tes calories restent comme avant."),

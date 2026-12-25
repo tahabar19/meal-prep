@@ -632,6 +632,23 @@ class Q_PlatProche(unittest.TestCase):
             M.api("POST", "/api/plat_perso/supprimer", {"plat": c["au_menu"]["plat"]})
 
 
+class Q2_Visite(unittest.TestCase):
+    """La visite des rubriques, une fois par compte (25/12/2026) : « visite » gardé dans les réglages, le reste intact."""
+    def test_vue_une_fois(self):
+        S = M.serveur
+        avant = S._lire_p("reglages_site.json", {})
+        S._ecrire_p("reglages_site.json", {**{k: v for k, v in avant.items() if k != "visite"}, "accueil": True})
+        try:
+            self.assertNotIn("visite", M.etat()["reglages"])                     # un compte d'avant : elle s'ouvrira
+            self.assertEqual(M.api("POST", "/api/reglages", {"visite": 1})[0], 200)
+            r = M.etat()["reglages"]
+            self.assertEqual((r["visite"], r.get("accueil")), (1, None))
+            garde = S._lire_p("reglages_site.json", {})
+            self.assertEqual({k: v for k, v in garde.items() if k != "visite"}, {k: v for k, v in avant.items() if k not in ("visite", "accueil")})
+        finally:
+            S._ecrire_p("reglages_site.json", avant)
+
+
 class R_PhotoGemini(unittest.TestCase):
     """Un nouveau plat : sa photo vient d'abord de Gemini (Nano Banana), sinon d'une recherche libre (22/11/2026)."""
     def test_photo_creee(self):

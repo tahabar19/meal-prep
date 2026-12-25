@@ -29,7 +29,9 @@ async function ouvrir(port = 9431) {
     if (d.method === 'Runtime.exceptionThrown') erreurs.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text);
     if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') consoleErreurs.push(d.params.args.map(a => a.value ?? a.description).join(' ').slice(0, 300));
   });
-  const cdp = (method, params = {}) => new Promise(r => { attente.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })); });
+  // Une page qui ne répond plus fait échouer l'essai au lieu de bloquer toute la série (26/12/2026).
+  const cdp = (method, params = {}) => new Promise((r, ko) => { const id = ++n, t = setTimeout(() => { attente.delete(id); ko(new Error(`la page ne répond plus depuis 2 min (${method})`)); }, 120000);
+    attente.set(id, d => { clearTimeout(t); attente.delete(id); r(d); }); ws.send(JSON.stringify({ id, method, params })); });
   const js = async e => { const r = await cdp('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true }); if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || 'erreur JS'); return r.result.result.value; };
   await cdp('Runtime.enable');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
@@ -77,6 +79,26 @@ async function connexion(mdp = MDP) {
   }
 }
 
+// La visite des rubriques tient sur l'écran à chaque étape (rien ne déborde, les boutons se voient sans défiler, la fenêtre
+// ne change pas de hauteur) ; dans une autre langue, plus une phrase en français.
+async function visiteTient(quoi, traduite = false) {
+  for (const [width, height] of [[390, 844], [375, 667], [360, 640]]) {
+    await B.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true }); await att(150);
+    await B.js(`(visite(), true)`); await att(250);
+    const hauts = [];
+    for (let k = 0; k < 7; k++) {
+      const e = await B.js(`(() => { const d = document.getElementById('dialogue'), a = d.querySelector('.actions .bouton:not(.second)').getBoundingClientRect(), et = ETAPES_VISITE[${k}], tx = d.innerText;
+        return { haut: Math.round(d.getBoundingClientRect().top), deborde: d.scrollWidth - d.clientWidth, defile: d.scrollHeight - d.clientHeight, visible: a.bottom <= innerHeight, francais: [et.phrase, ...et.points].filter(p => tx.includes(p)) }; })()`);
+      vrai(e.deborde <= 1 && e.defile <= 1 && e.visible && !(traduite && e.francais.length), `visite ${quoi} ${width}×${height}, étape ${k + 1} : ${JSON.stringify(e)}`);
+      hauts.push(e.haut);
+      if (k === 0 || k === 6) await B.photo(`visite-${quoi}-${width}-${k + 1}`);
+      await B.js(`(b => b.click())(document.querySelector('#dialogue .visite .actions .bouton:not(.second)'))`); await att(200);
+    }
+    vrai(Math.max(...hauts) - Math.min(...hauts) <= (traduite || height < 844 ? 60 : 2), `visite ${quoi} ${width} : la fenêtre change de hauteur (${hauts.join()})`);
+  }
+  await B.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }); await att(150);
+}
+
 // ---------------------------------------------------------------- les scénarios
 const sauvegarde = join(tmpdir(), `mp-zz-essai-${Date.now()}.json`);
 console.log(execFileSync(PY, [join(ICI, 'compte_essai.py'), 'sauver', sauvegarde]).toString().trim());
@@ -119,6 +141,10 @@ try {
     vrai(await pret() >= 0, "le moteur n'est pas prêt");
     console.log(`        plats affichés en ${(premier / 1000).toFixed(1)} s, moteur prêt en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     vrai(premier < 30000, `trop lent : ${premier} ms`);
+    // Taha, 25/12/2026 : un compte qui n'a pas encore vu la visite la reçoit à l'ouverture, une fois ; fermée, elle est gardée comme vue.
+    vrai(await attendre(`!!document.querySelector('#dialogue[open] .visite')`, 15000) >= 0, 'la visite des rubriques ne s\'ouvre pas');
+    vrai(await B.js(`(b => b.textContent === 'Passer' && (b.click(), true))(document.querySelector('#dialogue .visite .actions .second'))`), 'pas de « Passer »');
+    vrai(await attendre(`!document.getElementById('dialogue').open && E.reglages.visite === 1`, 5000) >= 0, '« Passer » ne ferme pas la visite');
     await B.photo('jour');
   });
 
@@ -910,14 +936,30 @@ try {
     vrai(await attendre(`document.querySelector('main h1')`, 10000) >= 0, 'mois ne s\'affiche pas');
   });
 
-  // Taha, 28/11/2026 : la carte d'accueil d'un nouveau compte (une fois) ; « Compris » l'efface pour de bon.
-  await test('Jour : carte d\'accueil d\'un nouveau compte, puis « Compris »', async () => {
-    await aller('#/semaine');
-    vrai(await B.js(`!document.querySelector('.accueil-carte:not(.objectif-semaine)')`), "la carte d'accueil s'affiche pour un ancien compte");
-    await B.js(`(E.reglages.accueil = true, rendre(), true)`); await att(400);
-    vrai(await attendre(`!!document.querySelector('.accueil-carte:not(.objectif-semaine) [data-action=accueilVu]')`, 5000) >= 0, "pas de carte d'accueil");
-    await B.js(`document.querySelector('.accueil-carte:not(.objectif-semaine) [data-action=accueilVu]').click()`);
-    vrai(await attendre(`!document.querySelector('.accueil-carte:not(.objectif-semaine)') && !E.reglages.accueil`, 15000) >= 0, '« Compris » ne la retire pas');
+  // Taha, 25/12/2026 : la visite des rubriques ; revue depuis Profil, puis plus jamais proposée toute seule.
+  await test('Visite : une étape par rubrique, revue depuis Profil, plus proposée ensuite', async () => {
+    await aller('#/profil');
+    await B.js(`document.querySelector('[data-action=revoirVisite]').click()`);
+    const vus = [];
+    for (let k = 0; k < 7; k++) {
+      const e = await B.js(`(() => { const d = document.getElementById('dialogue'), v = d.querySelector('.visite'); if (!d.open || !v) return null;
+        const a = v.querySelector('.actions .bouton:not(.second)').getBoundingClientRect(), ici = v.querySelectorAll('.vi-ecran [aria-current=step]');
+        return { titre: v.querySelector('h2').textContent, points: v.querySelectorAll('li').length, allume: ici.length === 1 && ici[0].getAttribute('aria-label'),
+          deborde: d.scrollWidth - d.clientWidth, defile: d.scrollHeight - d.clientHeight, boutonY: Math.round(a.top), visible: a.bottom <= innerHeight }; })()`);
+      vrai(e, `étape ${k + 1} : la visite n'est pas ouverte`);
+      vrai(e.allume === e.titre && e.points >= 2 && e.deborde <= 1 && e.defile <= 1 && e.visible, `étape ${k + 1} : ${JSON.stringify(e)}`);
+      vus.push(e); await B.photo('visite-' + (k + 1));
+      await B.js(`document.querySelector('#dialogue .visite .actions .bouton:not(.second)').click()`); await att(350);
+    }
+    vrai(vus.map(e => e.titre).join() === 'Jour,Catalogue,Stock,Avancement,Vitamines,Suivi,Profil', vus.map(e => e.titre).join());
+    vrai(new Set(vus.map(e => e.boutonY)).size === 1, `le bouton bouge : ${vus.map(e => e.boutonY).join()}`);
+    vrai(await B.js(`!document.getElementById('dialogue').open`), '« C\'est parti » ne ferme pas');
+    // Enregistré dans le compte : même sans la mémoire du téléphone, elle ne revient pas.
+    await B.js(`(Object.keys(localStorage).filter(c => c.startsWith('mp-visite-')).forEach(c => localStorage.removeItem(c)), true)`);
+    vrai(await B.js(`appel('/api/etat').then(() => E.reglages.visite)`) === 1, 'pas enregistrée dans le compte');
+    await aller('#/semaine'); await att(1500);
+    vrai(await B.js(`!document.getElementById('dialogue').open`), 'la visite revient');
+    await visiteTient('fr');
   });
 
   // Taha, 28/11/2026 : l'objectif qui s'ajuste chaque semaine : la carte du lundi (phrase faite par la page, traduisible),
@@ -1091,7 +1133,7 @@ try {
       const effaces = [];        // un faux stockage (sb.storage est recréé à chaque lecture : on le masque, puis on le rend)
       Object.defineProperty(sb, 'storage', { configurable: true, value: { from: () => ({ list: async () => ({ data: [{ name: 'orphelin.jpg' }] }),
         remove: async (l) => { effaces.push(...l); return {}; } }) } });
-      const jour = k => new Date(Date.now() - k * 864e5).toISOString().slice(0, 10), u = M.moi.uid;
+      const midi = new Date().setHours(12, 0, 0, 0), jour = k => new Date(midi - k * 864e5).toLocaleDateString('sv-SE'), u = M.moi.uid;   // la date d'ici, comme l'appli
       const photos = []; for (let k = 200; k >= 0; k--) photos.push({ date: jour(k), heure: '08h00', face: u + '/f' + k + '.jpg', profil: null });
       SILH.donnees = { reference: { date: jour(200), face: { photo: u + '/f200.jpg' } }, releves: [], photos };
       try { await elaguerPhotosSilh(); } finally { delete sb.storage; }
@@ -1246,7 +1288,7 @@ try {
 
   await test('Langues : anglais, puis arabe de droite à gauche', async () => {
     // (Taha, 23/11/2026) Le choix est gardé sur le téléphone ; la page se recharge dans la langue.
-    for (const [l, mot, sens] of [['en', /Progress/, 'ltr'], ['ar', /[\u0600-\u06FF]/, 'rtl']]) {
+    for (const [l, mot, sens] of [['en', /Progress/, 'ltr'], ['es', /Progreso/, 'ltr'], ['ar', /[\u0600-\u06FF]/, 'rtl']]) {
       await B.js(`localStorage.setItem('mp-langue', '${l}'); location.hash = '#/semaine'; location.reload()`);
       vrai(await attendre(`typeof I18N !== 'undefined' && I18N.pret === true && I18N.exact.size > 500 && !!document.querySelector('.nav-bas')`, 60000) >= 0, `${l} : la traduction ne se charge pas`);
       await attendre(`!document.querySelector('.ouverture:not(.fini)')`, 15000); await att(1200);
@@ -1254,9 +1296,23 @@ try {
       vrai(mot.test(nav) && !/Avancement/.test(nav), `${l} : les onglets ne sont pas traduits (${nav.replace(/\n/g, ' ')})`);
       vrai(await B.js(`document.documentElement.dir`) === sens, `${l} : mauvais sens de lecture`);
       await B.photo(`langue-${l}`);
+      await visiteTient(l, true);
     }
     await B.js(`localStorage.setItem('mp-langue', 'fr'); location.reload()`);
     vrai(await attendre(`!!document.querySelector('.nav-bas') && /Avancement/.test(document.querySelector('.nav-bas').innerText)`, 60000) >= 0, 'le retour au français ne marche pas');
+  });
+
+  await test('Moteur relancé pendant une demande : rien ne se perd, rien ne se bloque', async () => {
+    // (26/12/2026) La demande en cours n'avait jamais de réponse et la file attendait pour toujours.
+    const r = await B.js(`(async () => {
+      const lire = () => fetch('/api/etat').then(x => x.status), dans = (p, s) => Promise.race([p, new Promise(ok => setTimeout(() => ok('bloqué'), s * 1000))]);
+      const a = lire(), b = relancerMoteur(), douce = [await dans(a, 30), await dans(b.then(() => 'fini'), 40), await dans(lire(), 30)];
+      const c = lire().catch(() => 'refusée'); await new Promise(ok => setTimeout(ok, 5)); arreterMoteur();       // coupé net : refusée, puis tout repart
+      const nette = [await dans(c, 20), await dans(moteurPret().then(() => lire()), 40)];
+      await demarrer();
+      return { douce, nette, attente: M.attente.size }; })()`);
+    vrai(r.douce.join() === '200,fini,200', 'relance : ' + JSON.stringify(r));
+    vrai(r.nette[0] !== 'bloqué' && r.nette[1] === 200 && r.attente === 0, 'coupure nette : ' + JSON.stringify(r));
   });
 
   await test('Partage : un lien reçu ouvre la création du plat', async () => {
@@ -1362,7 +1418,7 @@ try {
   });
 
   await test('Aucune erreur dans la console', async () => {
-    const e = B.consoleErreurs.filter(x => !/favicon|ERR_INTERNET|Failed to load resource/i.test(x));
+    const e = B.consoleErreurs.filter(x => !/favicon|ERR_INTERNET|Failed to load resource|L'appli a redémarré/i.test(x));
     vrai(e.length === 0, e.slice(0, 3).join(' | '));
   });
 } finally {

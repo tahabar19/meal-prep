@@ -145,6 +145,8 @@ try {
     vrai(!noms.includes('inscription.json') && noms.includes('profil.yaml'), 'fichiers : ' + noms.join(', '));
     const y = (await admin('GET', `/rest/v1/fichiers?user_id=eq.${id}&nom=eq.profil.yaml&select=contenu`))[0].contenu;
     vrai(/83/.test(y) && /181/.test(y), 'poids ou taille perdus');
+    vrai(await attendre(`!!document.querySelector('#dialogue[open] .visite')`, 15000), 'un nouveau compte ne voit pas la visite');
+    await js(`(document.querySelector('#dialogue [data-vi-fin]').click(), true)`);
   });
   await test('Jour : « Mangé » et « Prévu » au-dessus des barres ; demain, seulement « Prévu »', async () => {
     const lireJ = () => js(`[...document.querySelectorAll('.jauge')].map(j => ({ mange: (j.querySelector('.mange b') || {}).textContent, prevu: j.querySelector('.prevu b').textContent, vert: (j.querySelector('.piste i') || { style: {} }).style.width, gris: j.querySelector('.piste b').style.width }))`);
