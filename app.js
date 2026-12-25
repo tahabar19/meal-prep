@@ -509,7 +509,7 @@ async function appel(chemin, corps) {
     else dire("L'appli ne répond pas. Vérifie que le site tourne sur le PC.");
     return false;
   }
-  const formulaire = ["/api/connexion", "/api/profil/creer", "/api/profil/modifier"].includes(chemin);   // l'erreur s'affiche dans le formulaire
+  const formulaire = ["/api/connexion", "/api/profil/creer", "/api/profil/modifier", "/api/compte/confirmer", "/api/compte/nouveau_mdp"].includes(chemin);   // l'erreur s'affiche dans le formulaire
   if (r.status === 401 && !formulaire) { E = null; vueConnexion(); return false; }
   if (!r.ok) { if (!formulaire) dire(donnees.erreur || "L'appli a refusé."); return donnees; }
   if (chemin === "/api/deconnexion") { E = null; oublierHorsLigne(); return true; }
@@ -3141,8 +3141,11 @@ function blocNotifications(texte) {
 }
 // Rappels sur le téléphone (Taha, 28/11/2026) : cochés ici (table « rappels », avec le fuseau du téléphone), envoyés en
 // ligne à leur heure par la fonction notifier (pg_cron, chaque heure), seulement s'ils servent encore.
+// La silhouette au miroir est cachée en attendant sa nouvelle version (Taha, 25/12/2026). Mettre true la remet partout
+// (Suivi, rappel du lundi) ; les relevés et les photos de chacun restent enregistrés.
+const SILHOUETTE = false;
 const RAPPELS = [["pesee", "Pèse-toi", "À 8 h, si tu ne t'es pas encore pesé aujourd'hui"], ["eau", "Bois de l'eau", "À 16 h, si ton eau n'est pas cochée"],
-                 ["diner", "Note ton dîner", "À 21 h, s'il n'est pas coché"], ["silhouette", "Ta silhouette au miroir", "Le lundi à 9 h"]];
+                 ["diner", "Note ton dîner", "À 21 h, s'il n'est pas coché"], ...(SILHOUETTE ? [["silhouette", "Ta silhouette au miroir", "Le lundi à 9 h"]] : [])];
 function blocRappels() {
   if (typeof sb === "undefined" || typeof M === "undefined" || !M.moi || autreProfil()) return "";
   apresRendu.push(async () => {
@@ -3161,7 +3164,7 @@ function blocRappels() {
       dire(!choisis.length ? "Plus de rappels." : actives ? "Rappels enregistrés." : "Rappels enregistrés : active aussi les notifications sur ce téléphone.");
     }));
   });
-  return `<section class="bloc" aria-labelledby="tRappels" data-resume="Pesée, eau, dîner, silhouette"><h2 id="tRappels">Rappels</h2>
+  return `<section class="bloc" aria-labelledby="tRappels" data-resume="Pesée, eau, dîner"><h2 id="tRappels">Rappels</h2>
     <p class="doux petit sous-titre">Une notification sur ton téléphone, seulement si c'est encore à faire.</p>
     ${zoneNotifications("rapNotif")}
     <div class="options rappels-choix" id="rappelsChoix"></div></section>`;
@@ -3273,7 +3276,7 @@ function vueFamille() {
       <li>${f.famille.createur ? "Tu composes les menus" : `${esc(f.famille.createur_ident || "Le créateur")} compose les menus`} ; chacun reçoit les mêmes plats, à ses calories.</li>
       <li>Sur l'écran du jour, « Tous » montre la dose de chacun, plat par plat ; un prénom ouvre son profil.</li>
       <li>Quand tu changes, ajoutes ou retires un plat, l'appli te demande si c'est pour toi seul ou pour toute la famille.</li>
-      <li>Le suivi (poids, mesures, silhouette) reste privé.</li></ul></section>
+      <li>Le suivi (poids et mesures) reste privé.</li></ul></section>
     <p><button type="button" class="bouton sobre" id="famQuitter">${icone("sign-out")}${f.famille.createur ? "Dissoudre la famille" : "Quitter la famille"}</button></p>`;
 }
 function vueProfils() {
@@ -3451,7 +3454,7 @@ function formulaireProfil(avecCode) {
     ${champ("pFamille", "Nom", `<input id="pFamille" name="nom_famille" type="text" autocomplete="family-name" maxlength="60" required>`)}
     </div>
     ${champ("pIdent", "Identifiant de connexion", `<input id="pIdent" name="identifiant" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" required>`, "3 à 20 lettres minuscules, chiffres ou tirets. Il ne pourra plus changer.")}
-    ${avecCode ? champ("pEmail", "Email", `<input id="pEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" required>`, "Pour te connecter et retrouver ton mot de passe.") : ""}
+    ${avecCode ? champ("pEmail", "Email", `<input id="pEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" required>`, "Pour te connecter et retrouver ton mot de passe. Écris-le bien : un code peut t'y être envoyé.") : ""}
     ${champ("pMdp", "Mot de passe", avecCode ? champMdp("pMdp", "mot_de_passe", "new-password") : `<input id="pMdp" name="mot_de_passe" type="password" autocomplete="new-password" minlength="10" required>`)}
     ${rubrique("Toi")}
     <div class="champs2">
@@ -4024,13 +4027,16 @@ const MOMENTS_REPAS = [["pdj", "Matin"], ["dej", "Midi"], ["col", "Collation"], 
 const isoPlus = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const dateLongueCourte = iso => new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" }).format(new Date(iso + "T12:00"));
 function jaugesDuJour(j, o, mange = null) {
-  // Les chiffres sont ceux du PRÉVU ; aujourd'hui, la barre montre en gris le prévu et en vert, pour illustrer,
-  // ce qui est déjà mangé (Taha, 20/11/2026 : « la barre verte c'est juste pour illustration »).
-  const jauge = (nom, prevu, but, unite) => {
-    const pctP = but ? Math.min(100, Math.round(100 * prevu / but)) : 0;
-    return `<div class="jauge"><div><span>${nom === "Calories" ? "Calories prévues" : "Protéines prévues"}</span><b class="chiffres">${nombre(Math.round(prevu))}<small>${but ? ` / ${nombre(but)}` : ""} ${unite}</small></b></div>
-      <span class="piste" role="img" aria-label="${pctP} % de l'objectif"><i style="width:${pctP}%"></i></span></div>`; };
-  return `<div class="m-resume">${jauge("Calories", j.kcal, o.kcal, "kcal")}${jauge("Protéines", j.prot, o.prot, "g")}</div>`;
+  // Au-dessus de chaque barre, deux chiffres nommés : ce qui est MANGÉ (vert) et ce qui est PRÉVU (gris), avec les mêmes
+  // couleurs dans la barre (Taha, 25/12/2026 : « les users sont confus »). Demain, rien n'est mangé : le prévu seul.
+  const jauge = (nom, prevu, val, but, unite) => {
+    const pct = v => but ? Math.min(100, Math.round(100 * v / but)) : 0;
+    const chiffre = (classe, mot, v) => `<span class="jm ${classe}"><small><i></i><span>${mot}</span></small><b class="chiffres">${nombre(Math.round(v))}</b></span>`;
+    return `<div class="jauge"><p class="jauge-nom">${nom}</p>
+      <div class="jauge-chiffres">${val != null ? chiffre("mange", "Mangé", val) : ""}${chiffre("prevu", "Prévu", prevu)}</div>
+      <span class="piste" role="img" aria-label="${val != null ? `Mangé : ${pct(val)} % de l'objectif, prévu : ${pct(prevu)} %` : `Prévu : ${pct(prevu)} % de l'objectif`}"><b style="width:${pct(prevu)}%"></b>${val != null ? `<i style="width:${pct(val)}%"></i>` : ""}</span>
+      ${but ? `<p class="jauge-but chiffres">Objectif : ${nombre(but)} ${unite}</p>` : ""}</div>`; };
+  return `<div class="m-resume">${jauge("Calories", j.kcal, mange ? mange.kcal : null, o.kcal, "kcal")}${jauge("Protéines", j.prot, mange ? mange.prot : null, o.prot, "g")}</div>`;
 }
 function ligneRepasNote(e) {
   return `<button type="button" class="ligne-note" data-action="ouvrirRepas" data-id="${e.id}">
@@ -4070,12 +4076,15 @@ function vueJourSuivi(params) {
   const nomJour = new Intl.DateTimeFormat(LOCALE, { weekday: "long" }).format(new Date(date + "T12:00")).replace(/^./, c => c.toUpperCase());
   const bulle = new Intl.DateTimeFormat(LOCALE, { weekday: "short", day: "numeric" }).format(new Date(date + "T12:00")).replace(/^./, c => c.toUpperCase());
   const j = J.jours.find(x => x.date === date) || { entrees: [], repas: [], kcal: 0, prot: 0, gluc: 0, lip: 0, reste: { kcal: J.objectif.kcal, prot: J.objectif.prot } };
-  // Aujourd'hui, la barre illustre aussi ce qui est déjà mangé ; les chiffres restent ceux du prévu (Taha, 20/11/2026).
-  const mangeJour = dec === 0 && E.avancement ? E.avancement.jour : null;
+  // Ce qui est vraiment mangé ce jour-là (coché ou noté) : rien pour demain, ni avant le début du suivi.
+  const A = E.avancement, debutSuivi = E.reglages && E.reglages.date_debut;
+  const mangeJour = !A || demain || (debutSuivi && date < debutSuivi) ? null : dec === 0 ? A.jour : (A.par_jour || {})[date] || { kcal: 0, prot: 0 };
   const o = J.objectif, r = j.reste || {}, ici = semainePourDate(date);
   const m = E.mois, courante = ici && ici.k >= 0 && (!m || ici.k === m.rang);
-  const reste = r.kcal > 0 ? `Il te reste <b>${nombre(r.kcal)} kcal</b>${r.prot > 0 ? ` et <b>${nombre(r.prot)} g de protéines</b>` : ", protéines atteintes"}.`
-    : `Objectif de calories atteint${r.kcal < -100 ? ` (+${nombre(-r.kcal)} kcal)` : ""}${r.prot > 0 ? `, il manque ${nombre(r.prot)} g de protéines` : ""}.`;
+  // Ce reste compte tout le prévu, mangé ou non : on le dit, sinon il contredit « Mangé » juste au-dessus (25/12/2026).
+  const avecPrevu = (j.repas || []).length > 0;
+  const reste = r.kcal > 0 ? `${avecPrevu ? "Avec tout le prévu, il te reste" : "Il te reste"} <b>${nombre(r.kcal)} kcal</b>${r.prot > 0 ? ` et <b>${nombre(r.prot)} g de protéines</b>` : ", protéines atteintes"}.`
+    : `<span>${avecPrevu ? "Avec tout le prévu, objectif de calories atteint" : "Objectif de calories atteint"}</span>${r.kcal < -100 ? ` (+${nombre(-r.kcal)} kcal)` : ""}${r.prot > 0 ? `, <span>il manque ${nombre(r.prot)} g de protéines</span>` : ""}.`;
   const jp = ici ? ici.s.jours[ici.n] : null;
   // « Pour finir la journée » se calcule à la demande, pour chaque jour (28/11/2026 : dans /api/etat, c'était 45 % du
   // calcul de chaque action) ; gardé tant que la journée ne change pas (mêmes totaux, mêmes notes, même objectif).
@@ -4757,7 +4766,7 @@ async function urlPhotoSilh(chemin) {
 const vueGardee = (v, photo) => ({ points: v.points, contour: v.contour, reperes: v.reperes, image: v.image, mesures: v.mesures, photo });
 
 function blocSilhouette() {
-  if (!silhOk()) return "";
+  if (!SILHOUETTE || !silhOk()) return "";
   chargerSilhouette();
   apresRendu.push(() => chargerMiroir().catch(() => {}));          // prêt pour le toucher (iPhone)
   const d = SILH.donnees, ref = d && d.reference;
@@ -5006,7 +5015,7 @@ function vueSuivi({ params }) {
   barre("");
   // Le suivi reste privé, même en famille (Taha, 27/11/2026) : pas sur le profil d'un autre membre.
   if (autreProfil()) return `<div class="titre"><h1 tabindex="-1">Suivi</h1></div>
-    <div class="vide"><h2>Le suivi de ${esc(E.profil.nom)} reste privé</h2><p>Poids, mesures et silhouette ne se voient que sur son propre profil.</p>
+    <div class="vide"><h2>Le suivi de ${esc(E.profil.nom)} reste privé</h2><p>Le poids et les mesures ne se voient que sur son propre profil.</p>
     <button type="button" class="bouton second" data-moi>Revenir à moi</button></div>`;
   const m = E.suivi || [], date = /^\d{4}-\d{2}-\d{2}$/.test(params.get("date") || "") ? params.get("date") : isoDuJour();
   const courbe = ["poids", "biceps", "tour", "torse"].includes(params.get("c")) ? params.get("c") : "poids";
@@ -5542,6 +5551,38 @@ function vueConnexion(erreur = "") {
     ${lienAndroid()}<p class="auth-langue">${choixLangue()}</p>`, "Cuisine malin, mange juste.");
 }
 
+// Les codes reçus par email (Taha, 25/12/2026) : confirmer son adresse, choisir un nouveau mot de passe. Un code à taper et
+// pas un lien : un lien s'ouvre dans le navigateur, pas dans l'appli installée (iPhone, Android).
+let CODE_POUR = "", FORM_PROFIL = null;             // qui attend un code ; le formulaire d'inscription, gardé pour corriger l'email
+const champCode = `<div class="champ"><label for="codeMail">Code reçu par email</label>
+  <input id="codeMail" class="champ-code chiffres" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="••••••" required></div>`;
+function vueConfirmerEmail(qui, adresse = "") {
+  CODE_POUR = qui;
+  $("contenu").innerHTML = accueil(`<div class="auth-carte">
+    <h1 tabindex="-1">Confirme ton email</h1>
+    <p class="auth-intro">${adresse ? `<span>Un code à 6 chiffres vient de partir à</span> <b data-sans-trad>${esc(adresse)}</b>. <span>Regarde aussi dans les indésirables.</span>`
+      : "Écris le code reçu par email à la création de ton compte, ou demandes-en un nouveau."}</p>
+    <form class="formulaire" id="fCode" novalidate>${champCode}
+      <small id="eCode" class="erreur" role="alert" style="display:block;margin-bottom:10px;color:var(--critique)"></small>
+      <button class="bouton large" type="submit">Confirmer</button>
+      <p class="auth-oubli"><button type="button" class="lien" data-action="renvoyerCode">Renvoyer le code</button></p></form></div>
+    <p class="auth-bas">${FORM_PROFIL ? `<button type="button" class="lien" data-action="corrigerInscription">Corriger mon email</button>`
+      : `<button type="button" class="lien" data-action="versConnexion">Retour à la connexion</button>`}</p>`);
+  window.scrollTo(0, 0);
+}
+function vueNouveauMdp(qui, message = "") {
+  CODE_POUR = qui;
+  $("contenu").innerHTML = accueil(`<div class="auth-carte">
+    <h1 tabindex="-1">Nouveau mot de passe</h1>
+    <p class="auth-intro">${message ? esc(message) : "Écris le code reçu par email, puis ton nouveau mot de passe."}</p>
+    <form class="formulaire" id="fCodeMdp" novalidate>${champCode}
+      <div class="champ"><label for="nMdp">Nouveau mot de passe</label>${champMdp("nMdp", "mot_de_passe", "new-password")}</div>
+      <small id="eCode" class="erreur" role="alert" style="display:block;margin-bottom:10px;color:var(--critique)"></small>
+      <button class="bouton large" type="submit">Enregistrer et entrer</button></form></div>
+    <p class="auth-bas"><button type="button" class="lien" data-action="oubliMdp">Je n'ai pas reçu de code</button></p>`);
+  window.scrollTo(0, 0);
+}
+
 /* ------------------------------------------------------------ rendu */
 const VUES = { semaine: vueSemaine, plat: vuePlat, courses: vueCourses, cuisine: a => a.arg ? vueRecette(a) : vueCuisine(a),
                plus: vuePlus, avancement: vueAvancement, budget: vueBudget, vitamines: vueVitamines, profil: vueProfil, profils: vueProfils,
@@ -5714,7 +5755,7 @@ const ACTIONS = {
       if (await appel("/api/deconnexion", {}) === true) { location.hash = "#/semaine"; vueConnexion(); }
   },
   versCreation: vueCreation,
-  versConnexion: () => vueConnexion(),
+  versConnexion: () => { FORM_PROFIL = null; vueConnexion(); },
   stockTaper: () => {
     const d = $("dialogue");
     d.innerHTML = `<form class="feuille formulaire" novalidate><h2 id="dialogueTitre">Ce que tu as chez toi</h2>
@@ -5751,13 +5792,28 @@ const ACTIONS = {
   },
   oubliMdp: () => {
     $("contenu").innerHTML = accueil(`<div class="auth-carte">
-      <h1 tabindex="-1">Mot de passe oublié</h1><p class="auth-intro">Écris ton identifiant ou ton email : un lien pour en choisir un nouveau part sur ton email.</p>
+      <h1 tabindex="-1">Mot de passe oublié</h1><p class="auth-intro">Écris ton identifiant ou ton email : un code pour en choisir un nouveau part sur ton email.</p>
       <form class="formulaire" id="fOubli" novalidate>
-        <div class="champ"><label for="oQui">Identifiant ou email</label><input id="oQui" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
-        <small id="eOubli" role="status" style="display:block;margin-bottom:10px"></small>
-        <button class="bouton large" type="submit">Envoyer le lien</button></form></div>
+        <div class="champ"><label for="oQui">Identifiant ou email</label><input id="oQui" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required value="${esc(CODE_POUR)}"></div>
+        <small id="eOubli" role="alert" style="display:block;margin-bottom:10px;color:var(--critique)"></small>
+        <button class="bouton large" type="submit">Envoyer le code</button>
+        <p class="auth-oubli"><button type="button" class="lien" data-action="codeDejaRecu">J'ai déjà un code</button></p></form></div>
       <p class="auth-bas"><button type="button" class="lien" data-action="versConnexion">Retour à la connexion</button></p>`);
   },
+  codeDejaRecu: () => {
+    const qui = $("oQui").value.trim().toLowerCase();
+    if (!qui) { $("eOubli").textContent = "Écris d'abord ton identifiant ou ton email."; return $("oQui").focus(); }
+    vueNouveauMdp(qui);
+  },
+  renvoyerCode: async b => {
+    b.disabled = true;
+    try {
+      const rep = await (await fetch("/api/compte/renvoyer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ qui: CODE_POUR }) })).json();
+      if (rep.erreur) $("eCode").textContent = rep.erreur; else { $("eCode").textContent = ""; dire(rep.message); }
+    } catch (e) { $("eCode").textContent = "Le serveur ne répond pas, réessaie."; }
+    setTimeout(() => { b.disabled = false; }, 5000);
+  },
+  corrigerInscription: () => { $("contenu").replaceChildren(FORM_PROFIL); FORM_PROFIL = null; $("pEmail").focus(); },
   filtreCat(b) {
     const F = filtresCat, v = b.dataset.valeur;
     const bascule = (ens, x) => ens.has(x) ? ens.delete(x) : ens.add(x);
@@ -5903,11 +5959,28 @@ document.addEventListener("submit", async ev => {
     bouton.disabled = true;
     try {
       const r = await fetch("/api/compte/oubli", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ qui: $("oQui").value.trim() }) });
-      const rep = await r.json();
-      $("eOubli").textContent = rep.erreur || rep.message || "";
-      $("eOubli").style.color = rep.erreur ? "var(--critique)" : "var(--accent)";
+      const rep = await r.json(), qui = $("oQui").value.trim().toLowerCase();
+      if (!rep.erreur) return vueNouveauMdp(qui, rep.message);
+      $("eOubli").textContent = rep.erreur;
     } catch (e) { $("eOubli").textContent = "Le serveur ne répond pas, réessaie."; }
     bouton.disabled = false;
+    return;
+  }
+  if (ev.target.id === "fCode" || ev.target.id === "fCodeMdp") {
+    const nouveau = ev.target.id === "fCodeMdp", code = $("codeMail").value.replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632).replace(/\D/g, "");   // clavier arabe : ٣ → 3
+    if (code.length < 6) { $("eCode").textContent = "Écris les 6 chiffres du code."; return $("codeMail").focus(); }
+    if (nouveau && !mdpValide($("nMdp").value)) { $("eCode").textContent = REGLE_MDP; return $("nMdp").focus(); }
+    const libelle = bouton.textContent;
+    bouton.textContent = "Vérification…"; bouton.disabled = true;
+    const rep = await appel(nouveau ? "/api/compte/nouveau_mdp" : "/api/compte/confirmer", { qui: CODE_POUR, code, ...(nouveau ? { mot_de_passe: $("nMdp").value } : {}) });
+    if (rep === true) {
+      CODE_POUR = ""; FORM_PROFIL = null;
+      location.hash = "#/semaine"; rendre();
+      return dire(nouveau ? "Mot de passe changé." : "Profil créé : tes deux premières semaines sont prêtes.");
+    }
+    if (!$("eCode")) return;
+    bouton.textContent = libelle; bouton.disabled = false;
+    $("eCode").textContent = (rep && rep.erreur) || "Le serveur ne répond pas, réessaie.";
     return;
   }
   if (ev.target.id === "fConnexion") {
@@ -5916,6 +5989,7 @@ document.addEventListener("submit", async ev => {
     const rep = await appel("/api/connexion", { identifiant: $("ident").value.trim().toLowerCase(), mot_de_passe: $("mdp").value });
     bouton.textContent = libelle;
     if (rep === true) return rendre();
+    if (rep && rep.a_confirmer) return vueConfirmerEmail($("ident").value.trim().toLowerCase());     // email jamais confirmé
     $("eMdp").textContent = (rep && rep.erreur) || "Connexion impossible.";
     $("mdp").focus();
   }
@@ -5935,6 +6009,10 @@ document.addEventListener("submit", async ev => {
     bouton.textContent = "Création…"; bouton.disabled = true;
     const rep = await appel("/api/profil/creer", corps);
     bouton.textContent = libelle; bouton.disabled = false;
+    if (rep && rep.a_confirmer) {                     // le code vient de partir ; le formulaire reste de côté, tel que rempli
+      FORM_PROFIL = $("contenu").firstElementChild;
+      return vueConfirmerEmail(corps.identifiant, corps.email.trim());
+    }
     if (rep === true && enSuivi()) { location.hash = "#/semaine"; rendre(); return dire("Profil créé : tes deux premières semaines sont prêtes."); }
     if (rep === true) { location.hash = "#/profil"; rendre(); return dire("Profil créé. Connecte-toi à tes enseignes dans le Chrome ouvert sur le PC."); }
     $("eProfil").textContent = (rep && rep.erreur) || "Création impossible.";

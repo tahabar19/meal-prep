@@ -3,17 +3,18 @@
 // Comptes : Supabase Auth (identifiant → identifiant@meal-prep.invalid). Fichiers du profil : table « fichiers ».
 // Photos de ses plats : stockage « photos/<id de la personne>/ ». Claude : fonction « claude », avec SA clé.
 const sb = supabase.createClient(MP.url, MP.anon, { auth: { persistSession: true, autoRefreshToken: true } });
-const VERSION = "2026-12-04-155828";                 // change à chaque construction (moteur et catalogue)
+const VERSION = "2026-12-25-155825";                 // change à chaque construction (moteur et catalogue)
 const M = { worker: null, pret: null, prete: false, n: 0, attente: new Map(), uid: null, ident: null, claude: null, file: Promise.resolve(),
             versionRecettes: null };
 const reponse = (status, corps) => new Response(JSON.stringify(corps), { status, headers: { "Content-Type": "application/json" } });
 // Les comptes passent par la fonction « compte » (Taha, 22/11/2026) : inscription avec email, téléphone et mot de passe
-// solide ; connexion par identifiant ou email, bloquée après trop d'essais ; mot de passe oublié par email.
+// solide ; connexion par identifiant ou email, bloquée après trop d'essais ; email confirmé et mot de passe oublié par un
+// code reçu par email (25/12/2026). a_confirmer : le compte existe, son email n'est pas encore confirmé.
 async function compte(action, corps = {}) {
   const { data, error } = await sb.functions.invoke("compte", { body: { action, ...corps } });
-  let erreur = data && data.erreur;
-  if (error && !erreur) { try { erreur = (await error.context.json()).erreur; } catch { erreur = "Le serveur ne répond pas, réessaie."; } }
-  return erreur ? { erreur } : data;
+  let rep = data;
+  if (error && !(data && data.erreur)) { try { rep = await error.context.json(); } catch { rep = null; } if (!rep || !rep.erreur) rep = { erreur: "Le serveur ne répond pas, réessaie." }; }
+  return rep && rep.erreur ? { erreur: rep.erreur, a_confirmer: !!rep.a_confirmer } : rep;
 }
 
 const PHOTOS_V = "202611230002";                                // change quand les photos du catalogue changent (construire.py)
@@ -77,7 +78,12 @@ async function demarrerMoteur(session) {
   M.familleEtat = fam || null;
   M.famille = fam && fam.statut === "membre" ? fam : null;
   M.familleMaj = {};
-  let fichiers = fichiersPropres || [];
+  // Un compte tout neuf : les réponses de l'inscription, gardées par la fonction « compte » jusqu'à la création du profil.
+  const inscription = (fichiersPropres || []).find((f) => f.nom === INSCRIPTION);
+  // (M.neuf : les mêmes réponses, encore dans la page, si la fonction ne les a pas gardées.)
+  const infosProfil = (inscription && inscription.contenu) || M.neuf;
+  M.inscription = infosProfil ? { infos: infosProfil, faite: (fichiersPropres || []).some((f) => f.nom === "profil.yaml") } : null;
+  let fichiers = (fichiersPropres || []).filter((f) => f.nom !== INSCRIPTION);
   if (M.famille) {
     const { data: communs } = await sb.from("fichiers_famille").select("nom, contenu, maj").eq("famille_id", M.famille.famille.id);
     for (const f of communs || []) M.familleMaj[f.nom] = f.maj;
@@ -95,6 +101,20 @@ async function demarrerMoteur(session) {
   Object.assign(M.temps, ri.temps, { total: Math.round(performance.now() - t0) });
   clearTimeout(montrer);
   const d = document.getElementById("demarrage"); if (d) d.hidden = true;
+}
+
+// Le profil se crée à la première ouverture du compte, sur n'importe quel téléphone (25/12/2026) : entre l'inscription et
+// le code reçu par email, l'appli a pu être fermée. Sans confirmation d'email, c'est tout de suite après l'inscription.
+const INSCRIPTION = "inscription.json";
+async function creerProfilEnAttente() {
+  if (!M.inscription) return;
+  if (!M.inscription.faite) {
+    const { r, ch } = await envoyer({ type: "requete", methode: "POST", chemin: "/api/web/creer_profil", corps: M.inscription.infos, profil: M.ident });
+    if (r.status !== 200) throw new Error((() => { try { return JSON.parse(r.corps).erreur; } catch { return ""; } })() || "Profil impossible à créer.");
+    await sauver(ch, M.uid);
+  }
+  await sb.from("fichiers").delete().eq("user_id", M.uid).eq("nom", INSCRIPTION);
+  M.inscription = M.neuf = null;
 }
 
 function arreterMoteur() {
@@ -253,13 +273,12 @@ async function moteurPret() {
   if (M.pret) return M.pret;
   const { data } = await sb.auth.getSession();
   if (!data.session) return null;
-  M.pret = demarrerMoteur(data.session).then(() => { M.prete = true; setTimeout(rafraichirAbonnement, 4000); return true; }, (e) => { M.pret = null; throw e; });
+  M.pret = demarrerMoteur(data.session).then(creerProfilEnAttente).then(() => { M.prete = true; setTimeout(rafraichirAbonnement, 4000); return true; }, (e) => { M.pret = null; throw e; });
   return M.pret;
 }
 
 sb.auth.onAuthStateChange((ev, session) => {
   if (session && M.worker) M.worker.postMessage({ type: "jeton", jeton: session.access_token });
-  if (ev === "PASSWORD_RECOVERY") setTimeout(nouveauMotDePasse, 300);
 });
 
 // L'appli Android (Capacitor, qui ouvre ce site) : le bouton retour ferme d'abord la fenêtre ou la carte ouverte,
@@ -272,31 +291,6 @@ if (ANDROID) ANDROID.addListener("backButton", ({ canGoBack }) => {
   if (canGoBack && location.hash && !/^#\/?(semaine)?$/.test(location.hash)) return history.back();
   ANDROID.exitApp();
 });
-
-// Le lien « mot de passe oublié » reçu par email ramène ici : choisir un nouveau mot de passe (Taha, 22/11/2026).
-function nouveauMotDePasse() {
-  const d = document.getElementById("dialogue");
-  if (!d) return;
-  history.replaceState(null, "", location.pathname + "#/semaine");
-  d.innerHTML = `<form class="feuille formulaire" id="fNouveauMdp" novalidate>
-    <h2 id="dialogueTitre">Nouveau mot de passe</h2>
-    <div class="champ"><label for="nmMdp">Nouveau mot de passe</label><input id="nmMdp" type="password" autocomplete="new-password" required>
-      <small>10 caractères au moins, avec une minuscule, une majuscule et un chiffre.</small></div>
-    <small id="eNm" class="erreur" role="alert" style="display:block;color:var(--critique)"></small>
-    <div class="actions pied"><button class="bouton" type="submit">Enregistrer</button></div></form>`;
-  d.querySelector("form").addEventListener("submit", async (ev) => {
-    ev.preventDefault(); ev.stopPropagation();
-    const mdp = document.getElementById("nmMdp").value;
-    if (mdp.length < 10 || !/[a-z]/.test(mdp) || !/[A-Z]/.test(mdp) || !/\d/.test(mdp)) {
-      document.getElementById("eNm").textContent = "10 caractères au moins, avec une minuscule, une majuscule et un chiffre."; return; }
-    const { error } = await sb.auth.updateUser({ password: mdp });
-    if (error) { document.getElementById("eNm").textContent = /weak|pwned|leaked/i.test(error.message) ? "Mot de passe trop facile, choisis-en un autre." : "Changement impossible, redemande un lien."; return; }
-    d.close("oui");
-    if (typeof dire === "function") dire("Mot de passe changé.");
-    if (typeof demarrer === "function") demarrer();
-  });
-  if (!d.open) d.showModal();
-}
 
 // Ce que le moteur a écrit ou effacé : renvoyé à Supabase avant de répondre à la page, chez le profil concerné
 // (le sien, ou celui d'un membre de la famille ouvert sur ce téléphone).
@@ -452,6 +446,13 @@ async function versMoteurSansVeille(methode, chemin, corps) {
 }
 
 const fetchDuNavigateur = window.fetch.bind(window);
+// Une session rendue par la fonction « compte » : l'appli s'ouvre.
+async function ouvrirSession(r) {
+  const { error } = await sb.auth.setSession({ access_token: r.access_token, refresh_token: r.refresh_token });
+  if (error) return reponse(401, { erreur: "Connexion impossible, réessaie." });
+  await moteurPret();
+  return versMoteur("GET", "/api/etat", "");
+}
 window.fetch = async (entree, options = {}) => {
   const url = typeof entree === "string" ? entree : entree.url;
   if (!url.startsWith("/api/") && !url.startsWith("/export/")) return fetchDuNavigateur(entree, options);
@@ -460,25 +461,29 @@ window.fetch = async (entree, options = {}) => {
   try {
     if (url === "/api/connexion") {
       const r = await compte("connecter", { qui: String(champs.identifiant || "").trim().toLowerCase(), mot_de_passe: String(champs.mot_de_passe || "") });
-      if (r.erreur) return reponse(401, { erreur: r.erreur });
-      const { error } = await sb.auth.setSession({ access_token: r.access_token, refresh_token: r.refresh_token });
-      if (error) return reponse(401, { erreur: "Connexion impossible, réessaie." });
-      await moteurPret();
-      return versMoteur("GET", "/api/etat", "");
+      return r.erreur ? reponse(401, r) : ouvrirSession(r);
     }
     if (url === "/api/profil/creer") {               // créer son compte avec le code d'invitation, puis son profil
       const { code, mot_de_passe, ...infos } = champs;
       const ident = String(infos.identifiant || "").trim().toLowerCase();
       const v = await envoyer({ type: "valider", version: VERSION, champs: { ...infos, identifiant: ident } });
       if (v.message) return reponse(400, { erreur: v.message });
-      const r = await compte("inscrire", { code, identifiant: ident, email: infos.email, telephone: infos.telephone, mot_de_passe });
+      const profil = { ...infos, identifiant: ident };
+      const r = await compte("inscrire", { code, identifiant: ident, email: infos.email, telephone: infos.telephone, mot_de_passe, langue: LANGUE, profil });
       if (r.erreur) return reponse(400, { erreur: r.erreur });
-      if (r.a_confirmer) return reponse(400, { erreur: "Compte créé : ouvre le lien reçu par email pour le confirmer, puis connecte-toi.", confirme: true });
+      if (r.a_confirmer) return reponse(400, { erreur: "Écris le code reçu par email.", a_confirmer: true });
       const c = await compte("connecter", { qui: ident, mot_de_passe: String(mot_de_passe || "") });
       if (c.erreur) return reponse(400, { erreur: c.erreur });
-      await sb.auth.setSession({ access_token: c.access_token, refresh_token: c.refresh_token });
-      await moteurPret();
-      return versMoteur("POST", "/api/web/creer_profil", JSON.stringify({ ...infos, identifiant: ident }));
+      M.neuf = JSON.stringify(profil);
+      return ouvrirSession(c);
+    }
+    if (url === "/api/compte/confirmer" || url === "/api/compte/nouveau_mdp") {      // le code reçu par email
+      const r = await compte(url.endsWith("confirmer") ? "confirmer" : "nouveau_mdp", champs);
+      return r.erreur ? reponse(400, { erreur: r.erreur }) : ouvrirSession(r);
+    }
+    if (url === "/api/compte/renvoyer") {
+      const r = await compte("renvoyer", { qui: String(champs.qui || "") });
+      return r.erreur ? reponse(400, { erreur: r.erreur }) : reponse(200, { message: r.message });
     }
     if (url === "/api/compte/oubli") {
       const r = await compte("oubli", { qui: String(champs.qui || "") });
@@ -512,6 +517,7 @@ window.fetch = async (entree, options = {}) => {
     if (url === "/api/mot_de_passe") {
       const r = await compte("mot_de_passe", { ancien: String(champs.ancien || ""), nouveau: String(champs.nouveau || "") });
       if (r.erreur) return reponse(400, { erreur: r.erreur });
+      if (r.access_token) await sb.auth.setSession({ access_token: r.access_token, refresh_token: r.refresh_token });
       return versMoteur("GET", "/api/etat", "");
     }
     if (url === "/api/compte/moi") return reponse(200, await compte("moi"));

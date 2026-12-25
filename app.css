@@ -2368,4 +2368,24 @@ dialog.scan::backdrop{background:#000}
   background:rgba(200,240,75,.1);color:var(--accent);font-weight:700}
 .resto-plat .texte small{display:block;margin-top:2px}
 .resto-conseil{color:var(--accent-texte, var(--accent))}
-
+/* Jour : « Mangé » (vert) et « Prévu » (gris) écrits au-dessus de chaque barre (Taha, 25/12/2026) */
+.jauge .jauge-nom{margin:0 0 6px;font-size:.8125rem;font-weight:600;color:var(--encre)}
+.jauge > .jauge-chiffres{display:flex;flex-direction:row;gap:14px;margin-bottom:7px}
+.jauge .jm{display:flex;flex-direction:column;gap:1px;min-width:0}
+.jauge .jm small{display:flex;align-items:center;gap:5px;font-size:.72rem;color:var(--discret)}
+.jauge .jm small i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--prevu)}
+.jauge .jm.mange small i{background:var(--accent)}
+.jauge .jm.mange small{color:var(--accent)}
+#contenu .jauge .jm.prevu b.chiffres{color:var(--discret);font-weight:550}
+.jauge .piste b{inset-inline-start:0;inset-inline-end:auto}
+.jauge .jauge-but{margin:6px 0 0;font-size:.72rem;color:var(--discret)}
+/* Le code reçu par email : grands chiffres espacés (25/12/2026) */
+.auth input.champ-code{font-size:1.35rem;font-weight:600;letter-spacing:.28em;text-align:center;direction:ltr}
+.auth-intro b{color:var(--encre);font-weight:600;overflow-wrap:anywhere}
+/* Sur grand écran, ces jauges n'avaient aucun style : la barre ne se voyait pas (25/12/2026) */
+@media (min-width:900px){
+  .m-resume{display:grid;grid-template-columns:1fr 1fr;gap:24px;max-width:620px;margin:0 0 14px;padding:18px;background:var(--surface);border-radius:var(--r-carte)}
+  .jauge b.chiffres{font-size:1.25rem;font-weight:650;letter-spacing:-.02em}
+  .jauge .piste{display:block;height:6px;border-radius:3px;background:var(--surface-fort);overflow:hidden}
+  .jauge .piste i{display:block;height:100%;border-radius:inherit;background:var(--accent)}
+}
