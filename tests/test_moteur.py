@@ -592,7 +592,8 @@ class P_StockSeul(unittest.TestCase):
 
 
 class Q_PlatProche(unittest.TestCase):
-    """Créer un plat qui existe déjà (mêmes ingrédients) : pas de doublon, le plat existant à tes quantités (22/11/2026)."""
+    """Un plat qui ressemble à un plat existant (mêmes ingrédients) : l'appli demande (25/12/2026) ; « oui » : pas de
+    doublon, le plat existant à tes quantités (22/11/2026) ; « non » : un nouveau plat."""
     def test_pas_de_doublon(self):
         from repas import journal_repas as J
         S = M.serveur
@@ -605,8 +606,13 @@ class Q_PlatProche(unittest.TestCase):
         items = [{**J.ligne(i["n"], grammes(i), {m: table[i["n"]][m] for m in J.MACROS}, None, "connu"), "aliment": i["n"]}
                  for i in rec["ing"] if i["u"] != "qs"]
         avant = len(S.plats_perso())
-        s, c, _ = M.api("POST", "/api/repas/au_menu", {"date": AUJ, "moment": "dej", "nom": "Mon plat à moi", "items": items,
-                                                       "seulement_plat": True})
+        corps = {"date": AUJ, "moment": "dej", "nom": "Mon plat à moi", "items": items, "seulement_plat": True}
+        s, c, _ = M.api("POST", "/api/repas/au_menu", corps)
+        self.assertEqual(s, 409, c)
+        self.assertIn(c["similaire"]["plat"], {r["id"] for r in S.donnees_site()["recettes"]})
+        self.assertTrue(c["similaire"]["nom"])
+        self.assertEqual(len(S.plats_perso()), avant, "un plat a été créé avant la réponse")
+        s, c, _ = M.api("POST", "/api/repas/au_menu", {**corps, "similaire": "oui"})
         self.assertEqual(s, 200, c)
         self.assertTrue(c["au_menu"]["existant"], c["au_menu"])
         self.assertEqual(len(S.plats_perso()), avant, "un plat a été créé quand même")
@@ -615,6 +621,15 @@ class Q_PlatProche(unittest.TestCase):
         for i in rec["ing"]:
             if i["u"] != "qs":
                 self.assertAlmostEqual(c["au_menu"]["quantites"][i["n"]], i["q"] * 1.5, delta=max(0.6, i["q"] * 0.05))
+        existant = c["au_menu"]["plat"]
+        s, c, _ = M.api("POST", "/api/repas/au_menu", {**corps, "similaire": "non", "creer": True})
+        self.assertEqual(s, 200, c)
+        try:
+            self.assertFalse(c["au_menu"]["existant"])
+            self.assertNotEqual(c["au_menu"]["plat"], existant)
+            self.assertEqual(len(S.plats_perso()), avant + 1)
+        finally:
+            M.api("POST", "/api/plat_perso/supprimer", {"plat": c["au_menu"]["plat"]})
 
 
 class R_PhotoGemini(unittest.TestCase):

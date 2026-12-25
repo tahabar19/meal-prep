@@ -633,6 +633,58 @@ try {
     await B.js(`(window.fetch = window.__fetchAvant, E.claude = window.__claudeAvant, document.getElementById('dialogue').close(), true)`);
   });
 
+  // Taha, 25/12/2026 : un plat créé qui ressemble à un plat existant : l'appli demande avant de décider. L'IA est simulée.
+  await test('Créer un plat qui ressemble à un autre : « C\'est le même plat ? », oui, non, retour', async () => {
+    await aller('#/catalogue');
+    const modele = await B.js(`(async () => {
+      const al = new Map((await (await fetch('/api/aliments')).json()).aliments.map(a => [a.n, a]));
+      const bon = r => { const i = (r.ing || []).filter(x => x.u !== 'qs'); return r.cat === 'plat' && !r.perso && !estExclu(r.id) && i.length >= 2 && i.length <= 8 && i.every(x => al.has(x.n) && al.get(x.n).u === x.u && al.get(x.n).gp); };
+      const r = E.recettes.find(bon); if (!r) return null;
+      const M5 = ['kcal', 'prot', 'gluc', 'lip', 'fib'];
+      window.__prop = { nom: 'Zz plat ressemblant', moment: 'dej', remarque: '', items: r.ing.filter(x => x.u !== 'qs').map(x => { const a = al.get(x.n), p = {}, g = Math.round(x.q * a.gp * 10) / 10; M5.forEach(m => p[m] = a[m] || 0);
+        return { nom: x.n, aliment: x.n, g, pour100: p, source: 'tes aliments', ...Object.fromEntries(M5.map(m => [m, Math.round(p[m] * g) / 100])) }; }) };
+      window.__claudeAvant = E.claude; window.__fetchAvant = window.fetch; const avant = window.fetch;
+      window.fetch = (u, o) => String(u).includes('/api/repas/analyser') ? Promise.resolve(new Response(JSON.stringify({ proposition: window.__prop }), { status: 200, headers: { 'Content-Type': 'application/json' } })) : avant(u, o);
+      return { id: r.id, nom: r.nom, perso: E.recettes.filter(x => x.perso).length }; })()`);
+    vrai(modele, 'pas de plat du catalogue pour l\'essai');
+    const demander = async () => {
+      await B.js(`(E.claude = true, creerPlatIA('plat'), document.getElementById('cpTexte').value = 'zz plat', document.querySelector('#dialogue form').requestSubmit(), true)`);
+      vrai(await attendre(`!!document.getElementById('nrItems') && document.getElementById('nrNom').value === 'Zz plat ressemblant'`, 10000) >= 0, 'la proposition ne s\'ouvre pas');
+      await B.js(`document.querySelector('#dialogue [type=submit]').click()`);
+      vrai(await attendre(`document.querySelectorAll('#dialogue[open] .meme-plat [data-meme]').length === 3`, 20000) >= 0, 'pas de question');
+    };
+    const perso = () => B.js(`E.recettes.filter(x => x.perso).length`);
+    try {
+      await demander();
+      const vu = await B.js(`document.getElementById('dialogue').innerText`);
+      vrai(/C'est le même plat/.test(vu) && vu.includes('Zz plat ressemblant') && /Ses ingrédients/.test(vu), vu);
+      vrai(await B.js(`(d => d.scrollWidth <= d.clientWidth + 1)(document.getElementById('dialogue'))`), 'la question déborde');
+      await B.photo('meme-plat');
+      vrai(await B.js(`(b => { const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + 3); return e === b; })(document.querySelector('[data-meme=""]'))`), '« Retour » est caché');
+      // Retour : la fenêtre d'avant, avec ce qui était écrit ; rien n'est créé.
+      await B.js(`document.querySelector('[data-meme=""]').click()`); await att(300);
+      vrai(await B.js(`document.getElementById('dialogue').open && document.getElementById('nrNom').value === 'Zz plat ressemblant' && !document.querySelector('#dialogue [type=submit]').disabled`), 'retour perdu');
+      vrai(await perso() === modele.perso, 'un plat créé avant la réponse');
+      // Oui : le plat existant s'ouvre, pas de doublon.
+      await B.js(`document.querySelector('#dialogue [type=submit]').click()`);
+      vrai(await attendre(`!!document.querySelector('#dialogue [data-meme=oui]')`, 20000) >= 0, 'pas de 2e question');
+      await B.js(`document.querySelector('[data-meme=oui]').click()`);
+      vrai(await attendre(`E.au_menu && E.au_menu.existant === true && E.au_menu.plat === '${modele.id}' && !document.getElementById('dialogue').open && (document.querySelector('.carte-plat h2') || {}).textContent === ${JSON.stringify(modele.nom)}`, 20000) >= 0, 'le plat existant ne s\'ouvre pas');
+      vrai(await perso() === modele.perso, 'un doublon');
+      await B.js(`(fermerCarte(), true)`); await att(600);
+      // Non : un nouveau plat, dans tes plats ; on l'enlève ensuite.
+      await demander();
+      await B.js(`document.querySelector('[data-meme=non]').click()`);
+      vrai(await attendre(`E.recettes.some(x => x.perso && x.nom === 'Zz plat ressemblant')`, 20000) >= 0, 'le nouveau plat n\'est pas créé');
+      vrai(await perso() === modele.perso + 1, 'pas un plat de plus');
+    } finally {
+      await B.js(`(async () => { window.fetch = window.__fetchAvant; const p = E.recettes.find(x => x.perso && x.nom === 'Zz plat ressemblant');
+        if (p) await appel('/api/plat_perso/supprimer', { plat: p.id }); E.claude = window.__claudeAvant;
+        const d = document.getElementById('dialogue'); if (d.open) d.close(); return true; })()`);
+    }
+    vrai(await perso() === modele.perso, 'le plat d\'essai est resté');
+  });
+
   await test('Historique : « Manger aujourd\'hui » sur les plats', async () => {
     await aller('#/historique');
     vrai(await attendre(`document.querySelector('main h1')`, 10000) >= 0, 'pas d\'historique');

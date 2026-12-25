@@ -2389,3 +2389,10 @@ dialog.scan::backdrop{background:#000}
   .jauge .piste{display:block;height:6px;border-radius:3px;background:var(--surface-fort);overflow:hidden}
   .jauge .piste i{display:block;height:100%;border-radius:inherit;background:var(--accent)}
 }
+/* « C'est le même plat ? » : le plat existant montré avant de décider (25/12/2026) */
+.meme-plat .ap-tete{margin:14px 0 12px}
+.meme-plat .ap-tete p{margin:3px 0 0}
+.meme-ing{margin:0 0 6px;line-height:1.45}
+.meme-plat .actions{margin-top:18px}
+.meme-plat .actions .bouton{flex:1}
+.meme-retour{margin:12px 0 0;text-align:center;font-size:.84rem}

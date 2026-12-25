@@ -238,6 +238,36 @@ function confirmer({ titre, texte, oui, non = "Annuler" }) {
   });
 }
 
+// Un plat créé ou ajouté ressemble à un plat existant (mêmes ingrédients, ou même nom) : l'appli demande avant de décider que c'est le même
+// (Taha, 25/12/2026). Rend la réponse d'appel(), ou null si la personne revient à la fenêtre d'avant.
+async function poserRepas(corps) {
+  const rep = await appel("/api/repas/au_menu", corps);
+  if (!rep || !rep.similaire) return rep;
+  const choix = await demanderMemePlat(rep.similaire, corps.nom);
+  return choix ? appel("/api/repas/au_menu", { ...corps, similaire: choix }) : null;
+}
+function demanderMemePlat(s, nom) {
+  return new Promise(resoudre => {
+    const d = $("dialogue"), avant = [...d.childNodes], r = recette(s.plat);
+    d.innerHTML = `<div class="feuille meme-plat"><h2 id="dialogueTitre" tabindex="-1" autofocus>C'est le même plat ?</h2>
+      <p class="petit discret"><b>« ${esc(nom)} »</b> <span>ressemble à un plat que l'appli connaît déjà :</span></p>
+      <div class="ap-tete">${r ? photo(r, 160, "carre") : ""}<div><b>${esc(s.nom)}</b>
+        ${r ? `<p class="petit discret chiffres">${nombre(Math.round(r.kcal))} kcal, ${nombre(Math.round(r.prot))} g de protéines</p>` : ""}
+      </div></div>
+      ${r && (r.ing || []).length ? `<p class="petit meme-ing"><span>Ses ingrédients :</span> ${r.ing.filter(i => i.u !== "qs").map(i => `<span>${esc(i.n)}</span>`).join(", ")}</p>` : ""}
+      ${s.en_plus.length ? `<p class="petit meme-ing"><span>Pas dans le tien :</span> ${s.en_plus.map(n => `<b>${esc(n)}</b>`).join(", ")}</p>` : ""}
+      <div class="actions"><button type="button" class="bouton second" data-meme="non">Non, c'est un autre</button>
+        <button type="button" class="bouton" data-meme="oui">Oui, c'est le même</button></div>
+      <p class="meme-retour"><button type="button" class="lien" data-meme="">Retour</button></p></div>`;
+    const ferme = () => { if (!d.open) finir(null); };           // fenêtre fermée (retour d'Android, Échap) : rien n'est créé
+    const finir = choix => { d.removeEventListener("close", ferme); if (d.open) d.replaceChildren(...avant); resoudre(choix); };
+    d.addEventListener("close", ferme);
+    d.querySelectorAll("[data-meme]").forEach(b => b.addEventListener("click", () => finir(b.dataset.meme || null)));
+    if (!d.open) d.showModal();
+    d.scrollTop = 0;
+  });
+}
+
 // Mode famille (Taha, 23/11/2026) : un plat changé, ajouté ou retiré vaut pour soi seul, ou pour toute la famille
 // (chacun à ses quantités). Rien à demander hors famille. → {} ou { famille: { date, moments } } à joindre à la requête.
 const enFamille = () => typeof M !== "undefined" && !!M.famille;
@@ -511,7 +541,7 @@ async function appel(chemin, corps) {
   }
   const formulaire = ["/api/connexion", "/api/profil/creer", "/api/profil/modifier", "/api/compte/confirmer", "/api/compte/nouveau_mdp"].includes(chemin);   // l'erreur s'affiche dans le formulaire
   if (r.status === 401 && !formulaire) { E = null; vueConnexion(); return false; }
-  if (!r.ok) { if (!formulaire) dire(donnees.erreur || "L'appli a refusé."); return donnees; }
+  if (!r.ok) { if (!formulaire && !donnees.similaire) dire(donnees.erreur || "L'appli a refusé."); return donnees; }
   if (chemin === "/api/deconnexion") { E = null; oublierHorsLigne(); return true; }
   try {
     await completer(donnees);
@@ -4546,13 +4576,13 @@ function noterRepas({ date, entree = null, remplacer = null }) {
       bouton.disabled = true;
       const nom = $("nrNom").value.trim();
       if (remplacer) {                               // le plat est créé ; le menu change après l'aperçu
-        const rep = await appel("/api/repas/au_menu", { date, moment: moment || "dej", nom, items, seulement_plat: true, ...(remplacer.creer ? { creer: true } : {}), ...(photoPlat ? { photo: photoPlat } : {}),
+        const rep = await poserRepas({ date, moment: moment || "dej", nom, items, seulement_plat: true, ...(remplacer.creer ? { creer: true } : {}), ...(photoPlat ? { photo: photoPlat } : {}),
           ...(recetteVue ? { recette: recetteVue } : {}) });
         bouton.disabled = false;
         if (rep === true && remplacer.creer) {
           d.close("oui"); rendre();
           // Un plat qui existait déjà (mêmes ingrédients) : pas de doublon, on le montre (Taha, 22/11/2026).
-          if (E.au_menu && E.au_menu.existant) { dire(`Ce plat existe déjà : « ${recette(E.au_menu.plat).nom} ».`); return ficheRapide(E.au_menu.plat, null); }
+          if (E.au_menu && E.au_menu.existant) { dire(`Tu gardes « ${recette(E.au_menu.plat).nom} ».`); return ficheRapide(E.au_menu.plat, null); }
           return dire(`« ${(recette(E.au_menu && E.au_menu.plat) || { nom }).nom} » est dans tes plats.`);
         }
         if (rep === true && E.au_menu && E.au_menu.plat) return apercuChangement(remplacer.k,
@@ -4562,7 +4592,7 @@ function noterRepas({ date, entree = null, remplacer = null }) {
         return;
       }
       const qui = quiChoisi(bouton, date, ["col", moment || "dej"]);
-      const rep = await appel("/api/repas/au_menu", { id: entree ? entree.id : "", date, moment, nom, items, ...(photoPlat ? { photo: photoPlat } : {}), ...qui });
+      const rep = await poserRepas({ id: entree ? entree.id : "", date, moment, nom, items, ...(photoPlat ? { photo: photoPlat } : {}), ...qui });
       bouton.disabled = false;
       if (rep === true) { d.close("oui"); rendre(); dire(E.au_menu && E.au_menu.note ? "Repas noté." : `Ajouté au menu : « ${(recette(E.au_menu.plat) || { nom }).nom} »${E.au_menu.existant ? ", un plat qui existait déjà, à tes quantités" : ""}.`); }
       else if (rep && rep.erreur) $("eNr").textContent = rep.erreur;
@@ -4608,7 +4638,7 @@ function noterRepas({ date, entree = null, remplacer = null }) {
     recetteVue = rep.proposition.recette || null;
     if (remplacer.auto) {                      // partagé depuis une autre appli : le plat s'ajoute sans étape de plus
       const p = rep.proposition;
-      const ok = await appel("/api/repas/au_menu", { date, moment: moment || "din", nom: p.nom, items: p.items, seulement_plat: true, creer: true, ...(recetteVue ? { recette: recetteVue } : {}) });
+      const ok = await poserRepas({ date, moment: moment || "din", nom: p.nom, items: p.items, seulement_plat: true, creer: true, ...(recetteVue ? { recette: recetteVue } : {}) });
       if (ok === true && E.au_menu && E.au_menu.plat) {
         d.close("oui"); rendre();
         dire(E.au_menu.existant ? `Ce plat existe déjà : « ${recette(E.au_menu.plat).nom} ».` : `« ${recette(E.au_menu.plat).nom} » ajouté à tes plats.`);

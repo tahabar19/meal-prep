@@ -99,7 +99,10 @@ def propre(t: str):
         return None
     if re.fullmatch(r"[A-Z]{2}", t) or ("/" in t and " " not in t) or t.startswith("("):
         return None
-    if "${" in t or re.search(r'"\w+":|\?\s*$|^\W*[?:]\s', t):
+    if "${" in t or re.search(r'"\w+":|^\W*[?:]\s', t):
+        return None
+    # Une vraie question (« Mot de passe oublié ? »), pas un bout de code `x ?` (25/12/2026).
+    if re.search(r"\?\s*$", t) and not re.match(r"(« )?(\{0\}|[A-ZÀÉÊ][a-zàâçéèêîôû'’]+) .*\w.* \?$", t):
         return None
     if re.search(r"[;=]|=>|\(\)|\bfunction\b|\bconst\b|\breturn\b|^[.#\[]|\bvar\(--|px\b|^[a-z]+[A-Z]\w*$|^https?:", t):
         return None
