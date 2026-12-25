@@ -4,9 +4,14 @@
 // rafale à la connexion.
 // Actions :
 //   "statut"       ce que l'appli peut proposer (les emails partent-ils ?)
-//   "inscrire"     code, identifiant, email, téléphone, mot de passe → le compte (le profil est fait par l'appli)
+//   "inscrire"     code, identifiant, email, téléphone, mot de passe, profil → le compte ; les réponses du profil sont
+//                  gardées dans « inscription.json » : l'appli crée le profil à la première ouverture
+//   "confirmer"    identifiant ou email + code reçu par email → email confirmé, et la session
+//   "renvoyer"     un nouveau code de confirmation
 //   "connecter"    identifiant OU email + mot de passe → la session (l'email n'est jamais renvoyé à la page)
-//   "oubli"        identifiant ou email → un lien « nouveau mot de passe » par email (si les emails partent)
+//   "oubli"        identifiant ou email → un code par email (si les emails partent)
+//   "nouveau_mdp"  identifiant ou email + ce code + nouveau mot de passe → la session
+// Des codes et pas des liens (25/12/2026) : un lien s'ouvre dans le navigateur, pas dans l'appli installée.
 //   "coordonnees"  (connecté) changer son email et son téléphone
 //   "mot_de_passe" (connecté) ancien + nouveau mot de passe
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -24,7 +29,6 @@ const URL_ = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const public_ = () => createClient(URL_, Deno.env.get("SUPABASE_ANON_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
 const EMAILS = Deno.env.get("EMAILS_ACTIFS") === "1";        // un expéditeur (SMTP) est branché dans Supabase
-const SITE = Deno.env.get("SITE_URL") || "https://tahabar19.github.io/meal-prep/";
 const ANCIEN = (ident: string) => `${ident}@meal-prep.invalid`;   // les comptes d'avant l'email
 
 function egal(a: string, b: string): boolean {               // comparaison en temps constant
@@ -91,6 +95,13 @@ async function tropDEssais(cles: string[]): Promise<boolean> {
 }
 const noter = (cles: string[], reussi: boolean) => admin.from("essais_connexion").insert(cles.map((cle) => ({ cle, reussi })));
 
+// Un compte dont l'email n'a jamais été confirmé (adresse fausse, abandon) ne bloque ni l'identifiant ni l'email : il part.
+async function libere(id: string): Promise<boolean> {
+  const { data } = await admin.auth.admin.getUserById(id);
+  if (!data?.user || data.user.email_confirmed_at) return false;
+  return !(await admin.auth.admin.deleteUser(id)).error;
+}
+
 async function utilisateur(req: Request) {
   const jwt = (req.headers.get("Authorization") || "").replace("Bearer ", "");
   const { data } = await admin.auth.getUser(jwt);
@@ -124,20 +135,66 @@ Deno.serve(async (req) => {
       const mdp = String(corps.mot_de_passe || "");
       const faible = await motDePasseFaible(mdp, ident, email);
       if (faible) return json({ erreur: faible }, 400);
+      const infos = corps.profil && typeof corps.profil === "object" ? JSON.stringify(corps.profil) : "";
+      if (infos.length > 8000) return json({ erreur: "Création impossible, réessaie." }, 400);
+      const langue = ["en", "ar", "es"].includes(corps.langue) ? corps.langue : "fr";      // la langue des emails
       const { data: identPris } = await admin.from("profils").select("id").eq("identifiant", ident).maybeSingle();
-      if (identPris) return json({ erreur: "Cet identifiant est déjà pris." }, 400);
+      if (identPris && !(await libere(identPris.id))) return json({ erreur: "Cet identifiant est déjà pris." }, 400);
       const { data: emailPris } = await admin.from("profils").select("id").ilike("email", email).maybeSingle();
-      if (emailPris) return json({ erreur: "Cet email a déjà un compte : connecte-toi, ou « Mot de passe oublié ? »." }, 400);
+      if (emailPris && !(await libere(emailPris.id))) return json({ erreur: "Cet email a déjà un compte : connecte-toi, ou « Mot de passe oublié ? »." }, 400);
       const { data, error } = await admin.auth.admin.createUser({ email, password: mdp, email_confirm: !EMAILS,
-        user_metadata: { identifiant: ident } });
+        user_metadata: { identifiant: ident, langue } });
       if (error || !data?.user) return json({ erreur: /already|registered|exists/i.test(error?.message || "") ? "Cet email a déjà un compte." : "Création impossible, réessaie." }, 400);
       const { error: e2 } = await admin.from("profils").insert({ id: data.user.id, identifiant: ident, email, telephone: tel });
-      if (e2) { await admin.auth.admin.deleteUser(data.user.id); return json({ erreur: "Création impossible, réessaie." }, 500); }
-      if (EMAILS) {                                          // le lien de confirmation part par email
-        await public_().auth.resend({ type: "signup", email, options: { emailRedirectTo: SITE } });
-        return json({ ok: true, a_confirmer: true });
+      const { error: e3 } = e2 || !infos ? { error: e2 } : await admin.from("fichiers").insert({ user_id: data.user.id, nom: "inscription.json", contenu: infos });
+      if (e2 || e3) { await admin.auth.admin.deleteUser(data.user.id); return json({ erreur: "Création impossible, réessaie." }, 500); }
+      if (!EMAILS) return json({ ok: true });
+      const { error: e4 } = await public_().auth.resend({ type: "signup", email });       // le code part par email
+      if (e4) {
+        console.error("email de confirmation", e4.message);
+        await admin.auth.admin.deleteUser(data.user.id);
+        return json({ erreur: "L'email de confirmation n'est pas parti : vérifie ton adresse, puis réessaie." }, 400);
       }
-      return json({ ok: true });
+      return json({ ok: true, a_confirmer: true });
+    }
+
+    // ---------- Un nouveau code de confirmation (toujours la même réponse : on ne dit pas qui existe) ----------
+    if (action === "renvoyer") {
+      const qui = String(corps.qui || "").trim().toLowerCase().slice(0, 120);
+      if (await tropDEssais([ip])) return json({ erreur: "Trop d'essais : réessaie dans 15 minutes." }, 429);
+      await noter([ip], false);
+      const compte = EMAILS && qui ? await compteDe(qui) : null;
+      if (compte) {
+        const { error } = await public_().auth.resend({ type: "signup", email: compte.email });
+        if (error) console.error("renvoi du code", error.message);
+      }
+      return json({ ok: true, message: "Un nouveau code est en route (un par minute au plus)." });
+    }
+
+    // ---------- Le code reçu par email : confirmer son adresse, ou choisir un nouveau mot de passe ----------
+    if (action === "confirmer" || action === "nouveau_mdp") {
+      const qui = String(corps.qui || "").trim().toLowerCase().slice(0, 120), code = String(corps.code || "").replace(/\D/g, "");
+      const oubli = action === "nouveau_mdp", mdp = String(corps.mot_de_passe || "");
+      const cles = ["code:" + qui, ip];
+      if (await tropDEssais(cles)) return json({ erreur: "Trop d'essais : réessaie dans 15 minutes." }, 429);
+      if (oubli) {                                           // vérifié avant le code : un code ne sert qu'une fois
+        const faible = await motDePasseFaible(mdp, qui.includes("@") ? "" : qui, qui.includes("@") ? qui : "");
+        if (faible) return json({ erreur: faible }, 400);
+      }
+      const compte = qui && code.length >= 6 ? await compteDe(qui) : null;
+      const { data, error } = compte ? await public_().auth.verifyOtp({ email: compte.email, token: code, type: oubli ? "recovery" : "signup" })
+        : { data: null, error: true };
+      if (error || !data?.session || !data.user) {
+        await noter(cles, false); await pause(700);
+        return json({ erreur: "Code faux ou trop vieux : vérifie-le, ou demande un nouveau code." }, 400);
+      }
+      await noter(cles, true);
+      if (!oubli) return json({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
+      // Le changement ferme toutes les sessions ouvertes (un autre téléphone aussi) : on en rouvre une pour celui-ci.
+      const { error: e2 } = await admin.auth.admin.updateUserById(data.user.id, { password: mdp });
+      const { data: neuve } = e2 ? { data: null } : await public_().auth.signInWithPassword({ email: compte!.email, password: mdp });
+      if (!neuve?.session) return json({ erreur: "Changement impossible, redemande un code." }, 400);
+      return json({ access_token: neuve.session.access_token, refresh_token: neuve.session.refresh_token });
     }
 
     // ---------- Se connecter par identifiant ou email ----------
@@ -152,22 +209,24 @@ Deno.serve(async (req) => {
       if (error || !data?.session) {
         await noter(cles, false); await pause(700);
         const nonConfirme = error && typeof error === "object" && /confirm/i.test((error as any).message || "");
-        return json({ erreur: nonConfirme ? "Confirme d'abord ton email : ouvre le lien reçu." : "Identifiant ou mot de passe faux." }, 401);
+        return json({ erreur: nonConfirme ? "Confirme d'abord ton email : écris le code reçu." : "Identifiant ou mot de passe faux.", a_confirmer: !!nonConfirme }, 401);
       }
       await noter(cles, true);
       return json({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
     }
 
-    // ---------- Mot de passe oublié : un lien par email (toujours la même réponse : on ne dit pas qui existe) ----------
+    // ---------- Mot de passe oublié : un code par email (toujours la même réponse : on ne dit pas qui existe) ----------
     if (action === "oubli") {
       const qui = String(corps.qui || "").trim().toLowerCase().slice(0, 120);
       if (!EMAILS) return json({ erreur: "L'envoi d'emails n'est pas encore branché : demande à Taha de te remettre un mot de passe." }, 400);
       if (await tropDEssais([ip])) return json({ erreur: "Trop d'essais : réessaie dans 15 minutes." }, 429);
       await noter([ip], false);                              // compte comme un essai : pas d'emails en rafale
       const compte = qui ? await compteDe(qui) : null;
-      if (compte && !compte.email.endsWith(".invalid"))
-        await public_().auth.resetPasswordForEmail(compte.email, { redirectTo: SITE });
-      return json({ ok: true, message: "Si ce compte a un email, un lien pour choisir un nouveau mot de passe vient de partir." });
+      if (compte && !compte.email.endsWith(".invalid")) {
+        const { error } = await public_().auth.resetPasswordForEmail(compte.email);
+        if (error) console.error("email d'oubli", error.message);
+      }
+      return json({ ok: true, message: "Si ce compte a un email, un code à 6 chiffres vient d'y partir. Regarde aussi dans les indésirables." });
     }
 
     // ---------- Connecté : ses coordonnées, son mot de passe ----------
@@ -208,7 +267,9 @@ Deno.serve(async (req) => {
       if (faible) return json({ erreur: faible }, 400);
       const { error: e2 } = await admin.auth.admin.updateUserById(user.id, { password: nouveau });
       if (e2) return json({ erreur: "Changement impossible, réessaie." }, 400);
-      return json({ ok: true });
+      // Supabase vient de fermer toutes les sessions, celle-ci comprise : on en rend une neuve (25/12/2026).
+      const { data: neuve } = await public_().auth.signInWithPassword({ email: user.email!, password: nouveau });
+      return json({ ok: true, access_token: neuve?.session?.access_token, refresh_token: neuve?.session?.refresh_token });
     }
 
     if (action === "moi") return json({ identifiant: moi.identifiant, email: moi.email, telephone: moi.telephone, emails: EMAILS });

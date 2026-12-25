@@ -28,6 +28,7 @@ niveau "1. Unitaires (moteur, fonction par fonction)" bash -c "cd $HOME/jarvis/j
 niveau "2. Fonctionnels (chaque action de l'appli)" bash -c "cd $ICI && $PY test_moteur.py -v"
 niveau "3. Opérationnels (site, sécurité, serveur, comptes)" bash -c "cd $ICI && $PY test_operationnel.py -v"
 niveau "4. Bout en bout (Chrome, taille iPhone)" env MP_CAPTURES="$DOSSIER/captures-$QUAND" node "$ICI/test_navigateur.mjs"
+niveau "5. Emails : inscription, code, mot de passe oublié (rien n'est envoyé)" "$HOME/.local/android/node-v22.11.0-linux-x64/bin/node" --no-warnings --experimental-strip-types "$ICI/test_emails.mjs"
 
 echo "Rapport : $RAPPORT"
 exit $statut

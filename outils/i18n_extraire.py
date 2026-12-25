@@ -171,8 +171,14 @@ def depuis_py(chemin) -> set:
     return textes
 
 
+def depuis_compte() -> set:
+    """Les messages de la fonction « compte » (connexion, inscription, codes par email), montrés tels quels (25/12/2026)."""
+    texte = (ICI.parent / "supabase/functions/compte/index.ts").read_text(encoding="utf-8")
+    return {t for t in re.findall(r'"([A-ZÀÉÊ][^"\n]* [^"\n]*[.?])"', texte)}
+
+
 def main():
-    textes = set()
+    textes = depuis_compte()
     for f in ("app.js", "graphiques.js", "miroir.js", "scan.js"):
         textes |= depuis_js(REPAS / "site" / f)
     for f in ("serveur.py", "journal_repas.py", "plat_perso.py", "profil.py", "stock.py", "planification.py"):

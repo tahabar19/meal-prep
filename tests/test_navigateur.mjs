@@ -91,7 +91,9 @@ try {
     await B.js(`document.querySelector('[data-action=oubliMdp]').click()`);
     vrai(await attendre(`!!document.getElementById('fOubli')`, 5000) >= 0, 'pas de page « Mot de passe oublié »');
     await B.js(`document.getElementById('oQui').value = 'zz-essai'; document.querySelector('#fOubli [type=submit]').click()`);
-    vrai(await attendre(`document.getElementById('eOubli').textContent.length > 5`, 20000) >= 0, 'pas de réponse au mot de passe oublié');
+    // emails coupés : le message le dit ; emails branchés : l'écran du code (25/12/2026, le reste est dans test_emails.mjs)
+    vrai(await attendre(`!!document.getElementById('fCodeMdp') || document.getElementById('eOubli').textContent.length > 5`, 20000) >= 0, 'pas de réponse au mot de passe oublié');
+    if (await B.js(`!!document.getElementById('fCodeMdp')`)) await B.js(`document.querySelector('[data-action=oubliMdp]').click()`);
     await B.js(`document.querySelector('[data-action=versConnexion]').click()`);
     await B.js(`document.querySelector('[data-action=versCreation]').click()`);
     vrai(await attendre(`!!document.getElementById('pEmail') && !!document.getElementById('pMdpJauge')`, 5000) >= 0, 'inscription sans email ou sans jauge');
@@ -859,11 +861,11 @@ try {
   // Taha, 28/11/2026 : la carte d'accueil d'un nouveau compte (une fois) ; « Compris » l'efface pour de bon.
   await test('Jour : carte d\'accueil d\'un nouveau compte, puis « Compris »', async () => {
     await aller('#/semaine');
-    vrai(await B.js(`!document.querySelector('.accueil-carte')`), "la carte d'accueil s'affiche pour un ancien compte");
+    vrai(await B.js(`!document.querySelector('.accueil-carte:not(.objectif-semaine)')`), "la carte d'accueil s'affiche pour un ancien compte");
     await B.js(`(E.reglages.accueil = true, rendre(), true)`); await att(400);
-    vrai(await attendre(`!!document.querySelector('.accueil-carte [data-action=accueilVu]')`, 5000) >= 0, "pas de carte d'accueil");
-    await B.js(`document.querySelector('.accueil-carte [data-action=accueilVu]').click()`);
-    vrai(await attendre(`!document.querySelector('.accueil-carte') && !E.reglages.accueil`, 15000) >= 0, '« Compris » ne la retire pas');
+    vrai(await attendre(`!!document.querySelector('.accueil-carte:not(.objectif-semaine) [data-action=accueilVu]')`, 5000) >= 0, "pas de carte d'accueil");
+    await B.js(`document.querySelector('.accueil-carte:not(.objectif-semaine) [data-action=accueilVu]').click()`);
+    vrai(await attendre(`!document.querySelector('.accueil-carte:not(.objectif-semaine)') && !E.reglages.accueil`, 15000) >= 0, '« Compris » ne la retire pas');
   });
 
   // Taha, 28/11/2026 : l'objectif qui s'ajuste chaque semaine : la carte du lundi (phrase faite par la page, traduisible),
@@ -933,6 +935,8 @@ try {
   await test('Suivi : une mesure s\'enregistre', async () => {
     await aller('#/suivi');
     vrai(await attendre(`document.getElementById('formSuivi')`, 10000) >= 0, 'pas de formulaire');
+    // cachée en attendant sa nouvelle version (25/12/2026) ; les essais « Silhouette » plus bas appellent son code directement
+    vrai(await B.js(`SILHOUETTE || (!document.querySelector('.silh') && !/silhouette/i.test(document.querySelector('main').innerText))`), 'la silhouette se voit encore dans Suivi');
     await viderToast();
     await B.js(`(() => { const f = document.getElementById('formSuivi'); f.querySelector('[name=poids], #poids').value = '78,1'; f.querySelector('[type=submit]').click(); })()`);
     const t = await toast();
@@ -1126,7 +1130,7 @@ try {
 
   await test('Réglages : rappels cochés puis décochés', async () => {
     await aller('#/reglages');
-    vrai(await attendre(`document.querySelectorAll('#rappelsChoix [data-rappel]').length === 4`, 15000) >= 0, 'pas de rubrique Rappels');
+    vrai(await attendre(`document.querySelectorAll('#rappelsChoix [data-rappel]').length === RAPPELS.length`, 15000) >= 0, 'pas de rubrique Rappels');
     await B.js(`(() => { const s = document.getElementById('tRappels').closest('section'); s.querySelector('[data-rappel=pesee]').click(); return true; })()`);
     vrai(await attendre(`sb.from('rappels').select('types, fuseau').eq('user_id', M.moi.uid).maybeSingle().then(r => !!r.data && r.data.types.includes('pesee') && r.data.fuseau.length > 2)`, 15000) >= 0,
       "la pesée n'est pas enregistrée");
