@@ -3,7 +3,7 @@
 // Comptes : Supabase Auth (identifiant → identifiant@meal-prep.invalid). Fichiers du profil : table « fichiers ».
 // Photos de ses plats : stockage « photos/<id de la personne>/ ». Claude : fonction « claude », avec SA clé.
 const sb = supabase.createClient(MP.url, MP.anon, { auth: { persistSession: true, autoRefreshToken: true } });
-const VERSION = "2026-12-25-161000";                 // change à chaque construction (moteur et catalogue)
+const VERSION = "2026-12-26-003551";                 // change à chaque construction (moteur et catalogue)
 const M = { worker: null, pret: null, prete: false, n: 0, attente: new Map(), uid: null, ident: null, claude: null, file: Promise.resolve(),
             versionRecettes: null };
 const reponse = (status, corps) => new Response(JSON.stringify(corps), { status, headers: { "Content-Type": "application/json" } });
@@ -117,8 +117,14 @@ async function creerProfilEnAttente() {
   M.inscription = M.neuf = null;
 }
 
+// Une demande en cours quand le moteur s'arrête n'aurait jamais de réponse, et toute la file attendrait derrière elle : l'appli
+// restait figée jusqu'au rechargement (26/12/2026). Elle est donc refusée, et la file repart à neuf.
 function arreterMoteur() {
   if (M.worker) M.worker.terminate();
+  const perdues = [...M.attente.values()];
+  M.attente.clear();
+  M.file = Promise.resolve();
+  perdues.forEach((a) => a.ko(new Error("L'appli a redémarré, réessaie.")));
   M.pret = null; M.prete = false; M.uid = null; M.ident = null; M.claude = null; M.famille = null; M.familleEtat = null;
   M.moi = null; M.profils = {};
   nouveauMoteur();
@@ -228,8 +234,17 @@ async function dosesFamille(date) {
   return out;
 }
 
+// Les demandes déjà parties finissent d'abord (un plat coché est bien enregistré), 8 s au plus.
+async function fileVide(max = 8000) {
+  const fin = Date.now() + max;
+  for (let f = null; f !== M.file && Date.now() < fin;) {
+    f = M.file;
+    await Promise.race([f.catch(() => {}), new Promise((r) => setTimeout(r, fin - Date.now()))]);
+  }
+}
 // Entrer dans une famille ou en sortir : le moteur repart avec le bon stock et le bon rôle (Taha, 23/11/2026).
 async function relancerMoteur() {
+  await fileVide();
   arreterMoteur();
   await moteurPret();
   if (typeof demarrer === "function") await demarrer();
@@ -273,8 +288,12 @@ async function moteurPret() {
   if (M.pret) return M.pret;
   const { data } = await sb.auth.getSession();
   if (!data.session) return null;
-  M.pret = demarrerMoteur(data.session).then(creerProfilEnAttente).then(() => { M.prete = true; setTimeout(rafraichirAbonnement, 4000); return true; }, (e) => { M.pret = null; throw e; });
-  return M.pret;
+  // Un démarrage interrompu par un autre (moteur relancé) ne touche pas à l'état du nouveau.
+  const ici = demarrerMoteur(data.session).then(creerProfilEnAttente).then(
+    () => { if (M.pret === ici) { M.prete = true; setTimeout(rafraichirAbonnement, 4000); } return true; },
+    (e) => { if (M.pret === ici) M.pret = null; throw e; });
+  M.pret = ici;
+  return ici;
 }
 
 sb.auth.onAuthStateChange((ev, session) => {
@@ -494,6 +513,7 @@ window.fetch = async (entree, options = {}) => {
       await couperNotifications();                   // ce téléphone ne reçoit plus les notifications de ce compte
       await sb.auth.signOut();
       await oublier();
+      await fileVide(3000);
       arreterMoteur();
       return reponse(200, { ok: true });
     }

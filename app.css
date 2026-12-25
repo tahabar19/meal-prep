@@ -1371,7 +1371,7 @@ html:has(.carte-fond.ouvert){background:#060706}
 .item-note small{font-size:.68rem}
 /* Budget : icône ronde en haut, juste avant « Profil » (Taha, 22/11/2026) */
 .entete-profil.entete-icone{width:42px;padding:0;margin-right:8px}
-.entete-profil.entete-icone + .entete-profil{margin-left:0}
+.entete-profil.entete-icone:not([hidden]) + .entete-profil{margin-left:0}   /* sans Budget : Profil reste à droite */
 /* Réglages en lignes repliables, champs plus petits et tous pareils (Taha, 22/11/2026) */
 .reglages{gap:10px}
 .reglages > .bloc.pliable{padding:0 16px}
@@ -2396,3 +2396,38 @@ dialog.scan::backdrop{background:#000}
 .meme-plat .actions{margin-top:18px}
 .meme-plat .actions .bouton{flex:1}
 .meme-retour{margin:12px 0 0;text-align:center;font-size:.84rem}
+.profil-bas{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 8px;margin-top:18px}
+/* La visite : l'appli en miniature, la rubrique expliquée est allumée là où elle se trouve (25/12/2026) */
+.visite .rp-tete{align-items:center;margin-bottom:10px}
+.visite .rp-sur{margin:0}
+.visite .rp-fermer{margin:-8px -6px -8px 0}
+.vi-ecran{display:flex;flex-direction:column;border:1px solid var(--filet);border-radius:18px;background:var(--canvas);overflow:hidden}
+.vi-ecran button{display:grid;place-items:center;border:0;background:none;color:var(--discret);cursor:pointer;font:inherit}
+.vi-haut{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 0 14px}
+.vi-haut i{width:84px;height:8px;border-radius:4px;background:var(--surface-fort)}
+.vi-haut button{grid-auto-flow:column;gap:5px;min-height:34px;padding:0 12px 0 8px;border-radius:var(--r-pilule);background:var(--surface);font-size:.8rem;font-weight:500}
+.vi-haut .ic{width:18px;height:18px}
+.vi-milieu{display:grid;place-items:center;height:76px;color:var(--accent)}
+.vi-milieu .ic{width:46px;height:46px}
+.vi-bas{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border-top:1px solid var(--filet);padding:5px}
+.vi-bas button{height:44px;border-radius:12px}
+.vi-bas .ic{width:22px;height:22px}
+.vi-ecran button[aria-current="step"]{background:var(--choisi);color:var(--accent)}
+.vi-texte{min-height:252px;padding-top:16px}
+.visite h2{margin:0;font-size:1.3rem}
+.visite h2:focus{outline:none}
+.vi-texte > p{margin:2px 0 12px;color:var(--texte)}
+.vi-texte ul{display:grid;gap:9px;list-style:none;margin:0;padding:0;font-size:.92rem;line-height:1.4}
+.vi-texte li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px}
+.vi-texte li .ic{width:16px;height:16px;margin-top:2px;color:var(--accent)}
+.visite .actions{margin-top:14px}
+@media (prefers-reduced-motion:no-preference){
+  .vi-milieu .ic{animation:vi-pose .28s cubic-bezier(.2,.8,.2,1)}
+  @keyframes vi-pose{from{transform:scale(.82);opacity:0}}
+}
+@media (max-height:760px){                                  /* petit téléphone : tout tient sans défiler */
+  .vi-milieu{height:46px} .vi-milieu .ic{width:30px;height:30px}
+  .vi-bas button{height:38px} .vi-texte{min-height:236px;padding-top:12px}
+  .vi-texte > p{margin-bottom:9px} .vi-texte ul{gap:6px;font-size:.88rem;line-height:1.35}
+}
+@media (min-width:900px){.vi-bas{order:-1;border-top:0;border-bottom:1px solid var(--filet)} .vi-haut{order:-2;padding-bottom:6px}}
