@@ -133,6 +133,17 @@ try {
     await B.js(`document.querySelector('[data-action=versConnexion]').click()`);
   });
 
+  await test('Créer mon profil : les outils de cuisine', async () => {
+    if (!await B.js(`!!document.getElementById('fConnexion')`)) await B.cdp('Page.navigate', { url: SITE });
+    vrai(await attendre(`!!document.querySelector('[data-action=versCreation]')`, 60000) >= 0, "pas d'écran de connexion");
+    await B.js(`document.querySelector('[data-action=versCreation]').click()`); await att(300);
+    vrai(await B.js(`document.querySelectorAll('#fProfil [name=outil]').length === 5 && !document.querySelector('#fProfil [name=outil]:checked')`), 'les outils ne sont pas proposés à la création');
+    await B.js(`['four', 'airfryer'].forEach(v => document.querySelector('#fProfil [value=' + v + ']').click())`);
+    vrai(await B.js(`lireOutils(document.getElementById('fProfil')).join()`) === 'four,airfryer', 'les outils cochés ne sont pas lus');
+    vrai(await debordement() <= 0, 'le formulaire déborde');
+    await B.js(`document.querySelector('[data-action=versConnexion]').click()`); await att(300);
+  });
+
   await test('Connexion et écran Jour', async () => {
     const t0 = Date.now();
     await connexion();
@@ -1231,6 +1242,55 @@ try {
     await B.js(`document.querySelector('#rappelsChoix [data-rappel=pesee]').click()`);
     vrai(await attendre(`sb.from('rappels').select('types').eq('user_id', M.moi.uid).maybeSingle().then(r => !!r.data && !r.data.types.length)`, 15000) >= 0, "décocher ne l'enlève pas");
     await B.js(`sb.from('rappels').delete().eq('user_id', M.moi.uid).then(() => true)`);
+  });
+
+  await test('Réglages : apparence claire, sombre, gardée après rechargement', async () => {
+    const fond = () => B.js(`getComputedStyle(document.documentElement).backgroundColor`);
+    const choisir = v => B.js(`(document.querySelector('[data-theme-choix][value=${v}]').click(), document.documentElement.dataset.theme)`);
+    await aller('#/reglages');
+    const sombre = await fond();
+    vrai(await choisir('clair') === 'clair', 'le mode clair ne se pose pas');
+    const clair = await fond();
+    vrai(clair !== sombre && /24\d, 24\d, 24\d/.test(clair), `le fond reste sombre (${clair})`);
+    vrai(await B.js(`document.querySelector('meta[name=theme-color]').content`) === '#f4f5f0', 'la barre du navigateur reste sombre');
+    vrai(/Clair/.test(await B.js(`document.querySelector('#tTheme small').textContent`)), 'le résumé ne suit pas');
+    // le texte se lit : au moins 4,5 de contraste entre l'encre et la carte
+    const contraste = await B.js(`(() => { const L = v => { const d = document.createElement('i'); d.style.color = 'var(' + v + ')'; document.body.append(d);
+      const f = getComputedStyle(d).color.match(/[0-9]+/g).slice(0, 3).map(x => (x /= 255) <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); d.remove(); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
+      const s = L('--surface'); return ['--encre', '--texte', '--discret', '--accent-encre', '--critique', '--ambre'].map(v => (s + .05) / (L(v) + .05)); })()`);
+    vrai(contraste.every(c => c >= 4.5), `texte trop pâle en clair : ${contraste.map(c => c.toFixed(1)).join(', ')}`);
+    await B.cdp('Page.reload'); vrai(await pret() >= 0, "l'appli ne revient pas");
+    vrai(await fond() === clair, 'le choix se perd au rechargement');
+    await aller('#/reglages');
+    await B.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+    vrai(await choisir('auto') === 'clair', 'ne suit pas un téléphone clair');
+    await B.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await att(200);
+    vrai(await B.js(`document.documentElement.dataset.theme`) === 'sombre', 'ne suit pas un téléphone sombre');
+    await choisir('sombre'); vrai(await fond() === sombre, 'le sombre ne revient pas');
+  });
+
+  await test('Réglages : mes outils changent les plats proposés', async () => {
+    await aller('#/reglages');
+    vrai(await B.js(`document.querySelectorAll('#rOutils [data-outil]').length === 5 && !document.querySelector('#rOutils :checked')`), 'les 5 outils ne sont pas là, ou déjà cochés');
+    await B.js(`document.querySelector('#rOutils [value=plaques]').click()`);
+    vrai(await attendre(`E.outils.join() === 'plaques' && E.plats_hors_outils.includes('hachis')`, 30000) >= 0, 'cocher les plaques ne change rien');
+    vrai(await B.js(`estRetire('hachis') && !estExclu('hachis') && !estRetire('pouletyassa')`), 'un plat au four est encore proposé, ou introuvable en cherchant');
+    vrai(await B.js(`(E.mois ? E.mois.semaines.slice(E.mois.rang) : [E.semaine]).every(s => s.jours.every((j, n) => { const d = new Date(s.debut + 'T12:00'); d.setDate(d.getDate() + n);
+      return d.toISOString().slice(0, 10) <= isoDuJour() || [j.dej, j.din].every(i => !E.plats_hors_outils.includes(i) || [E.fixes.dejeuner, E.fixes.diner].includes(i) || (j.choisis || []).includes(i)); }))`), 'un repas à venir demande encore un four');
+    await synchro();
+    vrai(await B.js(`sb.from('fichiers').select('contenu').eq('user_id', M.moi.uid).eq('nom', 'reglages_site.json').single().then(r => JSON.parse(r.data.contenu).outils.join())`) === 'plaques', 'le choix ne part pas en ligne');
+    await B.js(`document.querySelector('#rOutils [value=plaques]').click()`);
+    vrai(await attendre(`!E.outils.length && !E.plats_hors_outils.length`, 30000) >= 0, 'tout décocher ne remet pas tous les plats');
+  });
+
+  await test('Stock uniquement : un repas que le stock ne permet pas le dit', async () => {
+    await aller('#/semaine');
+    // la page seule : le moteur a ses propres essais (P2_StockQuiNeSuffitPas)
+    await B.js(`(() => { window._e = JSON.stringify(E); for (const s of [E.semaine, ...(E.mois ? E.mois.semaines : [])]) for (const j of s.jours) { j.din = 'rien'; j.dej_reste = false; j.collations = []; j.au_repas = {}; j.sans_stock = ['din']; } rendre(); return true; })()`); await att(400);
+    vrai(await B.js(`/Ton stock ne suffit pas/.test(document.querySelector('main').textContent)`), 'le repas vide ne dit pas pourquoi');
+    vrai(await debordement() <= 0, 'ça déborde');
+    await B.js(`document.querySelector('.sans-stock').scrollIntoView({ block: 'center' })`); await B.photo('sans-stock');
+    await B.js(`(E = JSON.parse(window._e), rendre(), true)`);
   });
 
   await test('Réglages : blocs présents', async () => {

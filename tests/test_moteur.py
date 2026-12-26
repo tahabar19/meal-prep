@@ -1,7 +1,7 @@
 """Tests FONCTIONNELS du moteur : chaque fonction de l'appli, appelée comme la page l'appelle, sur une copie
 du compte d'essai (zz-essai). Rien n'est renvoyé à Supabase.
     python3 tests/test_moteur.py            (avec le Python du projet jarvis : ses dépendances)"""
-import datetime, sys, unittest
+import datetime, json, sys, unittest
 
 from moteur_copie import Moteur
 
@@ -591,6 +591,125 @@ class P_StockSeul(unittest.TestCase):
         self.assertFalse(all(j["dej"] in faisables for j in plan["jours"]), "décoché : toujours que le stock")
 
 
+class P2_StockQuiNeSuffitPas(unittest.TestCase):
+    """26/12/2026 : Med avait coché « Stock uniquement » avec 7 ingrédients ; aucun plat n'était faisable, la règle était
+    mise de côté et il voyait des plats aux ingrédients qu'il n'avait pas."""
+    STOCK = [("Œuf", "pièce", 6), ("Dinde hachée", "g", 300), ("Datte", "g", 700), ("Lait", "ml", 3000),
+             ("Beurre de cacahuète", "g", 1000), ("Banane", "pièce", 5), ("Flocons d'avoine", "g", 500)]
+
+    @classmethod
+    def setUpClass(cls):
+        S = M.serveur
+        cls.d = S.mod_stock.dossier()
+        cls.avant = {n: (cls.d / n).read_text(encoding="utf-8") if (cls.d / n).exists() else None
+                     for n in ("stock.csv", "mouvements.csv", "semaine.json", "mois.json", "reglages_site.json", "journal.json")}
+        for i in list(S.mod_stock.charger().values()):
+            M.api("POST", "/api/stock", {"nom": i.nom, "unite": i.unite, "quantite": 0})
+        for n, u, q in cls.STOCK:
+            M.api("POST", "/api/stock", {"nom": n, "unite": u, "quantite": q})
+
+    @classmethod
+    def tearDownClass(cls):
+        for n, texte in cls.avant.items():
+            (cls.d / n).unlink(missing_ok=True) if texte is None else (cls.d / n).write_text(texte, encoding="utf-8")
+
+    def a_venir(self, e):
+        rang, sems = e["mois"]["rang"], e["mois"]["semaines"]
+        for s in sems[rang:]:
+            for n, j in enumerate(s["jours"]):
+                if (datetime.date.fromisoformat(s["debut"]) + datetime.timedelta(days=n)).isoformat() >= AUJ and not j.get("retire"):
+                    yield s, n, j
+
+    def consomme(self, e, sauf=()):
+        """Ce que tous les repas à venir pas encore mangés prendront (hors repas fixes)."""
+        S, total = M.serveur, {}
+        par_id = {r["id"]: r for r in S.donnees_site()["recettes"]}
+        fixes = {x for v in S._fixes().values() for x in (v if isinstance(v, list) else [v])}
+        for s, n, j in self.a_venir(e):
+            for m, i in S.P.moments(j):
+                if i in fixes or i in sauf or i in (j.get("perso") or []) or f"{n}|{i}" in (s.get("prepares") or {}):
+                    continue
+                for x in S.P.recette_du_jour(par_id[i], j)["ing"]:
+                    if not S.P.au_placard(x):
+                        total[(x["n"], x["u"])] = total.get((x["n"], x["u"]), 0) + x["q"] * S.P.taille(j, i, par_id)
+        return total
+
+    def test_a_rien_hors_du_stock(self):
+        S = M.serveur
+        s, c, _ = M.api("POST", "/api/reglages", {"stock_seul": True})
+        self.assertEqual(s, 200, c)
+        e = M.etat()
+        stock = S._stock_par_nom()
+        total = self.consomme(e)
+        self.assertTrue(total, "plus aucun repas prévu")
+        for (n, u), q in total.items():
+            self.assertGreaterEqual(S.P.en_stock(stock, n, q, u), 0.99, f"{n} : {q} {u} prévus, pas en stock")
+        self.assertTrue(any(j.get("sans_stock") for _, _, j in self.a_venir(e)), "un si petit stock ne peut pas nourrir deux semaines")
+        encore = M.etat()
+        self.assertEqual(json.dumps(e["mois"], sort_keys=True), json.dumps(encore["mois"], sort_keys=True), "les menus bougent tout seuls")
+
+    def test_a2_sans_les_petits_ingredients(self):
+        """L'huile et les épices sont supposées là ; un petit légume absent s'enlève, jamais la protéine du plat."""
+        S, P = M.serveur, M.serveur.P
+        r = next(x for x in S.donnees_site()["recettes"] if x["id"] == "gratin")
+        self.assertTrue(P.au_placard({"n": "Huile d'olive", "u": "c.à.c", "q": 1}))
+        self.assertFalse(P.au_placard({"n": "Sucre", "u": "g", "q": 200}))
+        self.assertFalse(P.au_placard({"n": "Pâte de curry rouge", "u": "c.à.s", "q": 1}))
+        viande = [i for i in r["ing"] if "oulet" in i["n"]]
+        self.assertTrue(viande)
+        self.assertFalse(S._petits_manques(r, viande, S.nutriments()))
+        legume = [i for i in r["ing"] if "hampignon" in i["n"]]
+        self.assertTrue(S._petits_manques(r, legume, S.nutriments()))
+
+    def test_b_le_stock_qui_grossit_remplit(self):
+        vides = lambda e: sum(len(j.get("sans_stock") or []) for _, _, j in self.a_venir(e))
+        avant = vides(M.etat())
+        for n, u, q in [("Œuf", "pièce", 200), ("Flocons d'avoine", "g", 9000), ("Lait", "ml", 30000), ("Banane", "pièce", 60)]:
+            M.api("POST", "/api/stock", {"nom": n, "unite": u, "quantite": q})
+        self.assertLess(vides(M.etat()), avant)
+
+    def test_c_un_choix_a_la_main_reste(self):
+        S = M.serveur
+        p, k, j = S._plan_de_la_date(datetime.date.today() + datetime.timedelta(days=1))
+        s, c, _ = M.api("POST", "/api/semaine/modifier", {"semaine": k, "operation": {
+            "type": "changer", "jour": j, "moment": "din", "plat": "pouletyassa", "ensemble": False}})
+        self.assertEqual(s, 200, c)
+        M.etat()
+        p, k, j = S._plan_de_la_date(datetime.date.today() + datetime.timedelta(days=1))
+        self.assertEqual(p["jours"][j]["din"], "pouletyassa")
+
+    def test_d_coupe_tout_se_remplit(self):
+        s, c, _ = M.api("POST", "/api/reglages", {"stock_seul": False})
+        self.assertEqual(s, 200, c)
+        self.assertFalse(any(j.get("sans_stock") for _, _, j in self.a_venir(M.etat())))
+
+
+class P3_Outils(unittest.TestCase):
+    """Les outils de la cuisine (26/12/2026) : four, airfryer… à la création du compte et dans Réglages."""
+    def tearDown(self):
+        M.api("POST", "/api/outils", {"outils": []})
+
+    def test_lecture_des_recettes(self):
+        P, rec = M.serveur.P, {r["id"]: r for r in M.serveur.donnees_site()["recettes"]}
+        for ident, attendu in {"hachis": [["four", "airfryer"], ["plaques"]], "pouletpdt": [["four", "airfryer"]], "smoothiegainer": [["mixeur"]],
+                               "poischichesgrilles": [["four", "airfryer"]], "bowlskyr": [], "pouletyassa": [["plaques"]]}.items():
+            self.assertEqual(P.outils_de(rec[ident]), attendu, ident)
+
+    def test_menus_et_catalogue(self):
+        e = M.etat()
+        self.assertEqual((e["outils"], e["plats_hors_outils"]), ([], []))
+        s, e, _ = M.api("POST", "/api/outils", {"outils": ["plaques", "grille-pain inconnu"]})
+        self.assertEqual((s, e["outils"]), (200, ["plaques"]))
+        hors = set(e["plats_hors_outils"])
+        self.assertIn("hachis", hors)
+        self.assertNotIn("pouletyassa", hors)
+        plan, _ = M.serveur._composer(modes=["flemmard"])
+        self.assertFalse({i for j in plan["jours"] for i in (j["dej"], j["din"])} & hors)
+        s, e, _ = M.api("POST", "/api/outils", {"outils": ["plaques", "airfryer"]})
+        self.assertNotIn("hachis", e["plats_hors_outils"], "l'airfryer remplace le four")
+        self.assertIn("smoothiegainer", e["plats_hors_outils"])
+
+
 class Q_PlatProche(unittest.TestCase):
     """Un plat qui ressemble à un plat existant (mêmes ingrédients) : l'appli demande (25/12/2026) ; « oui » : pas de
     doublon, le plat existant à tes quantités (22/11/2026) ; « non » : un nouveau plat."""
@@ -677,4 +796,4 @@ class R_PhotoGemini(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2 if "-v" in sys.argv else 1, argv=[sys.argv[0]])
+    unittest.main(verbosity=2 if "-v" in sys.argv else 1, argv=[sys.argv[0]] + [a for a in sys.argv[1:] if a != "-v"])     # des noms de classes : seulement celles-là

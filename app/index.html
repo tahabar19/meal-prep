@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#111312">
+<script>
+// Le mode choisi dans Réglages → Apparence, posé avant le premier affichage (voir appliquerTheme dans app.js).
+(() => { let c = "sombre"; try { c = localStorage.getItem("mp-theme") || c; } catch (e) {}
+  const clair = c === "clair" || (c === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
+  document.documentElement.dataset.theme = clair ? "clair" : "sombre";
+  if (clair) { document.querySelector('meta[name="theme-color"]').content = "#f4f5f0"; document.querySelector('meta[name="color-scheme"]').content = "light"; } })();
+</script>
 <title>Mon Meal Prep</title>
 <link rel="manifest" href="manifest.webmanifest?v=bol">
 <link rel="icon" href="icone.svg?v=bol" type="image/svg+xml">
@@ -18,7 +25,7 @@
 <style>.demarrage{margin-top:28px;color:var(--discret);font-size:.92rem}
 /* L'ouverture (Taha, 22/11/2026 : « une animation au début, créative et belle ») : le bol se dessine, se remplit,
    la vapeur monte, le nom apparaît ; elle dure le temps du chargement (1,9 s au moins), puis s'efface. */
-.ouverture{direction:ltr;position:fixed;inset:0;z-index:100;display:grid;place-items:center;align-content:center;gap:18px;background:#111312;
+.ouverture{direction:ltr;position:fixed;inset:0;z-index:100;display:grid;place-items:center;align-content:center;gap:18px;background:var(--canvas,#111312);
   transition:opacity .45s ease,transform .45s ease}
 .ouverture.fini{opacity:0;transform:scale(1.06);pointer-events:none}
 .ouv-bol{width:min(44vw,190px);height:auto;overflow:visible;filter:drop-shadow(0 0 0 rgba(200,240,75,0));animation:ouvLueur 1.6s .9s ease-out both}
