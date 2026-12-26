@@ -40,11 +40,21 @@ const filtresCat = { cats: new Set(), avis: "", regimes: new Set(), atouts: new 
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const nombre = (n, d = 0) => new Intl.NumberFormat(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d }).format(n);
-const euros = n => new Intl.NumberFormat(LOCALE, { style: "currency", currency: "EUR" }).format(n);
+// Un formateur coûte cher à créer (la frappe s'en ressentait, 27/12/2026) : un par nombre de décimales, gardé.
+const FORMATS = new Map();
+const format = (cle, options) => { let f = FORMATS.get(cle); if (!f) FORMATS.set(cle, f = new Intl.NumberFormat(LOCALE, options)); return f; };
+const nombre = (n, d = 0) => format(d, { minimumFractionDigits: d, maximumFractionDigits: d }).format(n);
+const euros = n => format("euros", { style: "currency", currency: "EUR" }).format(n);
 const dateLongue = iso => new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" }).format(new Date(iso));
 const dateHeure = iso => new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
-const recette = id => E.recettes.find(r => r.id === id);
+const PAR_ID = { liste: null, nb: 0, table: null };        // refaite quand E.recettes change
+const recette = id => {
+  if (PAR_ID.liste !== E.recettes || PAR_ID.nb !== E.recettes.length) {
+    Object.assign(PAR_ID, { liste: E.recettes, nb: E.recettes.length, table: new Map() });
+    for (const r of E.recettes) if (!PAR_ID.table.has(r.id)) PAR_ID.table.set(r.id, r);
+  }
+  return PAR_ID.table.get(id);
+};
 const propre = s => String(s).replace(/\s[\u2014\u2013]\s/g, " : ");     // anciens textes du journal
 const dose = q => new Intl.NumberFormat(LOCALE, { maximumFractionDigits: q < 10 ? 2 : 0 }).format(q);   // vitamines
 const estRepas = r => r && r.cat !== "fruit" && r.cat !== "rien";                             // les fruits s'ajoutent, ils ne se choisissent pas
@@ -1270,7 +1280,8 @@ function demanderChangement(k, n, moment) {
   const jourK = (j.kcal || 0) + plus.kcal, jourP = (j.prot || 0) + plus.prot;          // les mêmes chiffres que l'écran Jour
   const kc = r => r.kcal * tailleDe(j, r.id), pr = r => r.prot * tailleDe(j, r.id);
   const journee = r => ({ kcal: jourK - avantK + kc(r), prot: jourP - avantP + pr(r) });
-  const loin = r => { const x = journee(r), ok = obj.kcal && obj.prot;
+  const ecarts = new Map(), loin = r => { let v = ecarts.get(r); if (v === undefined) ecarts.set(r, v = calculerEcart(r)); return v; };
+  const calculerEcart = r => { const x = journee(r), ok = obj.kcal && obj.prot;
     return ok ? Math.abs(x.kcal - obj.kcal) / obj.kcal + 1.5 * Math.max(0, obj.prot - x.prot) / obj.prot + 0.3 * Math.max(0, x.prot - obj.prot) / obj.prot
       : Math.abs(kc(r) - refK) / Math.max(refK, 1); };
   const aime = r => (r.gout === "tester" ? 3 : 0) + (r.nb_notes ? r.note : 0) + (r.perso ? 1 : 0);
@@ -1302,9 +1313,12 @@ function demanderChangement(k, n, moment) {
     return `<li><button type="button" class="rp-plat aliment-seul" data-aliment="${esc(a.nom)}"><div class="photo vide carre aliment-pastille">${icone("orange")}</div>
       <span class="rp-texte"><b>${esc(a.nom)}</b><span class="rp-macros chiffres"><span>${qteAliment(a)}</span><span><strong>${nombre(Math.round(it.kcal))}</strong> kcal</span><span><strong>${nombre(Math.round(it.prot))} g</strong> prot.</span></span>
         <small class="discret">Un aliment seul</small></span></button></li>`; };
+  let teteFaite = null;
   const tete = () => {                  // tout de suite, à chaque lettre : le bouton IA et la croix
     if (!$("rpListe")) return;           // la fenêtre a changé entre-temps
     const texte = R.cherche.trim();
+    if (texte === teteFaite) return;
+    teteFaite = texte;
     $("rpEffacer").hidden = !texte;
     $("rpBadge").hidden = !!texte;
     // Le même champ crée ton plat : Claude, l'IA, trouve les aliments, les grammes et les macros de ce que tu as écrit.
@@ -1320,8 +1334,8 @@ function demanderChangement(k, n, moment) {
     // Un aliment seul aussi (28/11/2026) : en tête si c'est son nom exact, sinon après les plats.
     const als = texte ? alimentsTrouves(texte, new Set(liste.slice(0, 40).map(r => sansAcc(r.nom))), maj) : [];
     const exacts = als.filter(a => nomExact(a, motsRech(texte))), autres = als.filter(a => !exacts.includes(a));
-    $("rpListe").innerHTML = (exacts.map(carteAliment).join("") + liste.slice(0, R.nb).map(carte).join("") + autres.map(carteAliment).join(""))
-      || `<li class="rp-vide">${texte ? "Rien à ce nom : crée-le avec l'IA juste au-dessus." : "Aucun plat."}</li>`;
+    const lignes = [...exacts.map(carteAliment), ...liste.slice(0, R.nb).map(carte), ...autres.map(carteAliment)];
+    garnir($("rpListe"), lignes.length ? lignes : [`<li class="rp-vide">${texte ? "Rien à ce nom : crée-le avec l'IA juste au-dessus." : "Aucun plat."}</li>`]);
     $("rpSuite").innerHTML = liste.length > R.nb ? `<button type="button" class="bouton second rp-voir-plus" data-voir-plus>Voir ${Math.min(20, liste.length - R.nb)} de plus</button>` : "";
   };
   const place = moment.startsWith("col") && !nouvelle ? ((j.au_repas || {})[actuelId] || "col") : moment;
@@ -1377,7 +1391,7 @@ function demanderChangement(k, n, moment) {
     if ("effacer" in x) { R.cherche = ""; $("chPlat").value = ""; R.nb = 20; maj(); if (!TACTILE.matches) $("chPlat").focus(); }
   });
   $("rpTri").addEventListener("change", ev => { R.tri = ev.target.value; R.nb = 20; maj(); });
-  const majPlusTard = plusTard(maj);
+  const majPlusTard = auRythme(maj);
   $("chPlat").addEventListener("input", ev => { R.cherche = ev.target.value; R.nb = 20; tete(); majPlusTard(); });
   // Entrée : le nom exact d'un plat l'ouvre ; sinon l'IA crée le plat.
   $("chPlat").addEventListener("keydown", ev => {
@@ -1751,7 +1765,15 @@ function fautes(a, b, max) {             // distance d'édition (inversion de de
   }
   return p[b.length];
 }
-function motTrouve(m, n) {               // 2 : le mot du plat commence pareil ; 1 : à une faute près ; 0 : non
+const COMPARES = new Map();               // mot tapé → (mot d'un plat → résultat) : les mêmes mots reviennent dans des centaines de plats
+function motTrouve(m, n) {
+  let x = COMPARES.get(m);
+  if (!x) { if (COMPARES.size > 40) COMPARES.clear(); COMPARES.set(m, x = new Map()); }
+  let v = x.get(n);
+  if (v === undefined) x.set(n, v = comparerMots(m, n));
+  return v;
+}
+function comparerMots(m, n) {            // 2 : le mot du plat commence pareil ; 1 : à une faute près ; 0 : non
   if (n.startsWith(m) || (m.length >= 4 && n.length >= 4 && m.startsWith(n))) return 2;
   if (m.length < 4) return 0;
   const max = m.length >= 7 ? 2 : 1;
@@ -1779,6 +1801,17 @@ const nomExact = (r, mots) => mots.length && motsDuPlat(r).nom.join(" ") === mot
 // Ce qu'on tape s'affiche tout de suite ; la liste suit dès qu'on lève le doigt (Taha, 27/11/2026 : « entre lettre et
 // lettre j'ai l'impression que je dois attendre »).
 const plusTard = (f, ms = 140) => { let t = 0; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; };
+// La même chose au rythme du téléphone (Taha, 27/12/2026) : presque tout de suite s'il suit, un peu plus tard s'il peine.
+const auRythme = f => { let t = 0, cout = 0;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => { const d = performance.now(); f(...a); cout = performance.now() - d; }, Math.min(140, 30 + 2 * cout)); }; };
+// Une liste dont les lignes déjà affichées restent (photo comprise) : seules les nouvelles se créent (27/12/2026).
+const LIGNES = new WeakMap();
+function garnir(ul, lignes) {
+  const la = new Map([...ul.children].map(li => [LIGNES.get(li), li])), moule = document.createElement("template");
+  ul.replaceChildren(...lignes.map(h => { let li = la.get(h);
+    if (li) { la.delete(h); return li; }
+    moule.innerHTML = h; li = moule.content.firstElementChild; LIGNES.set(li, h); return li; }));
+}
 // Tes aliments, à prendre seuls comme repas (Taha, 28/11/2026 : « skyr nature, pomme… mais seuls ») : la liste vient
 // du moteur (/api/aliments : unité, quantité habituelle, grammes d'une pièce, valeurs pour 100 g), une fois ; relue quand
 // on crée un aliment ou qu'on change de profil. `puis` redessine quand elle arrive.
@@ -3775,7 +3808,7 @@ function vueCatalogue({ params }) {
   const proteines = PROTEINES.filter(([id]) => ici.some(r => r.filtres.proteine === id));
   // Chaque rangée garde sa position quand on touche une puce (la page se redessine).
   apresRendu.push(() => document.querySelectorAll(".ft-onglets, .ft-choix").forEach(g => { const k = g.className.split(" ")[0] + (g.getAttribute("aria-label") || "");
-    g.scrollLeft = FILTRES_DEFIL[k] || 0; g.addEventListener("scroll", () => { FILTRES_DEFIL[k] = g.scrollLeft; }, { passive: true }); }));
+    g.scrollLeft = FILTRES_DEFIL[k] || 0; g.onscroll = () => { FILTRES_DEFIL[k] = g.scrollLeft; }; }));
   return `<div class="titre"><h1 tabindex="-1">Catalogue</h1>
     <p>${repas.length} recettes. Dis ce que tu veux bien tester et ce que tu n'aimes pas : l'appli en tient compte quand il compose ta semaine. ${nb("tester")} à tester, ${nb("non")} que tu n'aimes pas.</p></div>
   <div class="cat-ajout"><button type="button" class="stock-bouton" data-action="creerPlat" data-cat="${F.cats.size === 1 ? [...F.cats][0] : "plat"}" aria-label="Créer mon plat">${icone("cooking-pot")}<span>Créer</span><small>mon plat</small></button>
@@ -3835,7 +3868,9 @@ const enAffiche = l => l.unite === "g" || l.unite === "ml"
   ? { q: Math.round(l.quantite) / 1000, u: l.unite === "g" ? "kg" : "L", f: 1000 }
   : { q: Math.round(l.quantite * 10) / 10, u: l.unite === "pièce" ? (l.quantite > 1 ? "pièces" : "pièce") : l.unite, f: 1 };
 // Les mots d'une recherche dans le stock, sans quantités, unités, accents ni pluriel (« 6 Œufs » → ["oeuf"]).
-const motsStock = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe")
+const MOTS_STOCK = new Map();
+const motsStock = t => { let x = MOTS_STOCK.get(t); if (!x) { if (MOTS_STOCK.size > 3000) MOTS_STOCK.clear(); MOTS_STOCK.set(t, x = decouperStock(t)); } return x; };
+const decouperStock = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe")
   .split(/[^a-z]+/).filter(m => m.length > 2 && !["kg", "ml", "cl", "des", "les", "une", "pour", "avec", "boite", "boites", "paquet", "paquets", "pack", "brique"].includes(m))
   .map(m => m.replace(/(?<=..)[sx]$/, ""));
 // Le stock sur les plats (Taha, 22/11/2026) : un cadre vert si tout est en stock, orange s'il manque un ou deux
@@ -3991,8 +4026,8 @@ function vueStockMaison({ params } = {}) {
           <input class="stock-saisie" type="number" inputmode="decimal" min="0" step="any" value="${enAffiche(l).q}" data-nom="${esc(l.nom)}" data-unite="${esc(l.unite)}" data-facteur="${enAffiche(l).f}" aria-label="Quantité de ${esc(l.nom)}, en ${esc(enAffiche(l).u)}">
           <span class="stock-u">${esc(enAffiche(l).u)}</span>
           <button type="button" data-stock-pas="1" data-nom="${esc(l.nom)}" data-unite="${esc(l.unite)}" data-q="${l.quantite}" aria-label="Plus de ${esc(l.nom)}">+</button></span></li>`;
-      apresRendu.push(() => document.querySelectorAll("details[data-rayon]").forEach(d => d.addEventListener("toggle", () =>
-        d.open ? STOCK_OUVERTS.add(d.dataset.rayon) : STOCK_OUVERTS.delete(d.dataset.rayon))));
+      apresRendu.push(() => document.querySelectorAll("details[data-rayon]").forEach(d => { d.ontoggle = () =>
+        d.open ? STOCK_OUVERTS.add(d.dataset.rayon) : STOCK_OUVERTS.delete(d.dataset.rayon); }));
       const finir = (E.a_finir || []).filter(x => chez.some(l => l.nom === x.nom));
       const quand = x => x.reste < 0 ? "a peut-être expiré" : x.reste === 0 ? "expire aujourd'hui" : x.reste === 1 ? "expire demain" : `expire dans ${x.reste} jours`;
       return `${finir.length && !voulus.length ? `<section class="bloc a-finir" aria-labelledby="tFinir"><h2 id="tFinir">${icone("warning-circle")}À finir bientôt</h2>
@@ -4055,8 +4090,8 @@ function vueCourses() {
   const chez = new Set((E.stock || []).filter(x => x.quantite > 0).map(x => x.nom));
   const autres = tous.filter(n => !chez.has(n) && !l.some(x => x.nom === n)), parR = new Map();
   for (const n of autres) { const g = rayons[n] != null && E.rayons && E.rayons[rayons[n]] ? E.rayons[rayons[n]] : "Autres"; parR.set(g, [...(parR.get(g) || []), n]); }
-  apresRendu.push(() => document.querySelectorAll("details[data-rayon]").forEach(d => d.addEventListener("toggle", () =>
-    d.open ? STOCK_OUVERTS.add(d.dataset.rayon) : STOCK_OUVERTS.delete(d.dataset.rayon))));
+  apresRendu.push(() => document.querySelectorAll("details[data-rayon]").forEach(d => { d.ontoggle = () =>
+    d.open ? STOCK_OUVERTS.add(d.dataset.rayon) : STOCK_OUVERTS.delete(d.dataset.rayon); }));
   const tousProduits = autres.length && !mots.length ? `<details class="stock-tous"${STOCK_OUVERTS.has("lc-tous") ? " open" : ""} data-rayon="lc-tous"><summary>Tous les ingrédients<small>${autres.length}</small>${icone("caret-right")}</summary>
       <p class="petit discret stock-astuce">Touche un ingrédient pour le mettre sur ta liste.</p>
       <div class="stock-rayons">${[...parR.entries()].sort(([a], [b]) => (a === "Autres") - (b === "Autres") || a.localeCompare(b, "fr")).map(([g, ns]) => `<details class="stock-rayon" data-rayon="lc|${esc(g)}"${STOCK_OUVERTS.has("lc|" + g) ? " open" : ""}>
@@ -5769,6 +5804,34 @@ function i18nPerso() {
     appel("/api/traductions/completer", {}).then(ok => { if (ok === true && E.traduits) { I18N.demande = false; rendre(); } });   // tant que ça avance, la suite
   }
 }
+// Pendant qu'on écrit dans une barre de recherche, la page se refait AUTOUR du champ, qui reste le même (Taha, 27/12/2026 :
+// « la barre n'est pas synchro avec le clavier »). Avant, le champ était recréé à chaque lettre : sur iPhone, le clavier
+// devait se raccrocher au nouveau. Renvoie false si la page n'a plus la même forme : elle se refait alors en entier.
+function rendreAutourDuChamp(contenu, page) {
+  const champ = document.activeElement;
+  if (!champ || !champ.matches("#filtre, #filtreCourses") || !contenu.contains(champ)) return false;
+  const neuf = document.createElement("template");
+  neuf.innerHTML = page;
+  const jumeau = neuf.content.getElementById(champ.id);
+  const chemin = (e, racine) => { const l = []; for (; e && e !== racine; e = e.parentNode) l.unshift(e); return l; };
+  const vieux = chemin(champ, contenu), neufs = chemin(jumeau, neuf.content);
+  if (vieux.length !== neufs.length || vieux.some((e, i) => e.tagName !== neufs[i].tagName || e.id !== neufs[i].id || e.className !== neufs[i].className)) return false;
+  // Les frères d'avant et d'après, à chaque étage : ce qui n'a pas changé reste en place, le reste est remplacé.
+  const accorder = (parent, a, b, fin) => {
+    while (a.length && b.length && a[0].isEqualNode(b[0])) { a.shift(); b.shift(); }
+    while (a.length && b.length && a.at(-1).isEqualNode(b.at(-1))) { fin = a.pop(); b.pop(); }
+    a.forEach(e => e.remove());
+    b.forEach(e => parent.insertBefore(e, fin));
+  };
+  vieux.forEach((e, i) => {
+    const pa = e.parentNode, a = [...pa.childNodes], b = [...neufs[i].parentNode.childNodes], x = a.indexOf(e), y = b.indexOf(neufs[i]);
+    accorder(pa, a.slice(0, x), b.slice(0, y), e);
+    accorder(pa, a.slice(x + 1), b.slice(y + 1), null);
+  });
+  if (champ.value !== jumeau.value) champ.value = jumeau.value;      // vidé après un ajout ; sinon on ne touche pas au texte
+  champ.disabled = jumeau.disabled;
+  return true;
+}
 function rendre() {
   i18nPerso();
   if (!E) return;
@@ -5788,8 +5851,9 @@ function rendre() {
   $("fil").innerHTML = [NOMS[r.vue], fin].filter(Boolean).map(t => `<span>/</span><span>${esc(t)}</span>`).join("");
   $("pucePhase").textContent = `Phase ${E.phase.n} · ${E.phase.nom}`;
   $("pucePhase").hidden = false;
-  $("contenu").innerHTML = (E.alertes || []).map(a => `<p class="alerte" role="alert">${icone("warning-circle")}<span>${esc(a)}</span></p>`).join("")
+  const page = (E.alertes || []).map(a => `<p class="alerte" role="alert">${icone("warning-circle")}<span>${esc(a)}</span></p>`).join("")
     + (VUES[r.vue] || vueIntrouvable)(r);
+  if (changement || !rendreAutourDuChamp($("contenu"), page)) $("contenu").innerHTML = page;
   apresRendu.forEach(tracer => tracer());
   const titre = $("contenu").querySelector("h1");
   document.title = (titre ? titre.textContent + " - " : "") + "Mon Meal Prep";
@@ -6250,17 +6314,13 @@ document.addEventListener("change", ev => {
     agir("/api/stock", { nom: i.dataset.nom, unite: i.dataset.unite, quantite: Math.max(0, Number(i.value) || 0) }, "Stock corrigé.");
 });
 // La page se redessine quand on lève le doigt, pas à chaque lettre (Taha, 27/11/2026 : « j'ai l'impression que je dois attendre »).
-const redessinerSaisie = plusTard(id => {
-  const avant = $(id), garde = avant && document.activeElement === avant, p = garde ? avant.selectionStart : 0;
-  rendre();
-  const c = $(id); if (garde && c) { c.focus(); c.setSelectionRange(p, p); }
-});
+const redessinerSaisie = auRythme(() => rendre());
 document.addEventListener("input", ev => {
-  if (ev.target.id === "filtreCourses") { filtreCourses = ev.target.value; return redessinerSaisie("filtreCourses"); }
+  if (ev.target.id === "filtreCourses") { filtreCourses = ev.target.value; return redessinerSaisie(); }
   if (ev.target.id !== "filtre") return;
   if (route().vue === "catalogue") { filtreCatalogue = ev.target.value; filtresCat.debut = 0; }
   else filtreStock = ev.target.value;
-  redessinerSaisie("filtre");
+  redessinerSaisie();
 });
 window.addEventListener("hashchange", rendre);
 
