@@ -88,6 +88,28 @@ function changerLangue(l) {
   try { localStorage.setItem("mp-langue", l); } catch (e) {}
   location.reload();
 }
+// Mode sombre, clair, ou celui du téléphone (Taha, 26/12/2026) : gardé sur l'appareil, comme la langue. index.html pose la
+// même chose avant le premier affichage, pour ne pas voir l'appli changer de couleur.
+const THEMES = [["sombre", "Sombre"], ["clair", "Clair"], ["auto", "Comme le téléphone"]];
+const CLAIR_TEL = matchMedia("(prefers-color-scheme: light)");
+const themeChoisi = () => { try { const x = localStorage.getItem("mp-theme"); if (THEMES.some(y => y[0] === x)) return x; } catch (e) {} return "sombre"; };
+function appliquerTheme() {
+  const c = themeChoisi(), clair = c === "clair" || (c === "auto" && CLAIR_TEL.matches);
+  document.documentElement.dataset.theme = clair ? "clair" : "sombre";
+  const poser = (nom, v) => { const m = document.querySelector(`meta[name="${nom}"]`); if (m) m.content = v; };
+  poser("theme-color", clair ? "#f4f5f0" : "#111312"); poser("color-scheme", clair ? "light" : "dark");
+}
+appliquerTheme();
+CLAIR_TEL.addEventListener("change", appliquerTheme);
+const choixTheme = () => `<div class="puces-choix" role="radiogroup" aria-label="Apparence">${THEMES.map(([v, n]) =>
+  `<label class="puce-choix"><input type="radio" name="theme" value="${v}" data-theme-choix${v === themeChoisi() ? " checked" : ""}><span>${n}</span></label>`).join("")}</div>`;
+document.addEventListener("change", ev => {
+  if (!ev.target.matches || !ev.target.matches("[data-theme-choix]")) return;
+  try { localStorage.setItem("mp-theme", ev.target.value); } catch (e) {}
+  appliquerTheme();
+  const s = ev.target.closest("section"), petit = s && s.querySelector(".reg-tete small");
+  if (petit) petit.textContent = THEMES.find(x => x[0] === ev.target.value)[1];
+});
 const I18N = { exact: new Map(), motifs: new Map(), pret: LANGUE === "fr" };
 document.documentElement.lang = LANGUE;
 document.documentElement.dir = LANGUE === "ar" ? "rtl" : "ltr";
@@ -894,7 +916,11 @@ function recetteDuJournal(r, x) {
 }
 // Un compte rendu en PDF, fabrique par le site : « semaine » (menu), « courses », « cuisine ».
 const boutonPdf = () => "";
-function carteSansRepas(quand, k, n, moment) {
+function carteSansRepas(quand, k, n, moment, sansStock = false) {
+  // « Stock uniquement » : plus rien de faisable à ce repas avec ce qui reste (Taha, 26/12/2026).
+  if (sansStock) return `<div class="exo repas-ligne sans-repas sans-stock"><div class="exo-texte"><div class="quand">${quand}</div><h3>Ton stock ne suffit pas</h3>
+    <div class="chiffres">Ajoute ce que tu as : ce repas se remplira tout seul.</div>
+    <button class="bouton second" data-action="changer" data-semaine="${k}" data-jour="${n}" data-moment="${moment}">${icone("swap")}Mettre un plat</button></div></div>`;
   return `<div class="exo repas-ligne sans-repas"><div class="exo-texte"><div class="quand">${quand}</div><h3>Rien de prévu</h3>
     <div class="chiffres">Mets-y un plat quand tu as décidé.</div>
     <button class="bouton second" data-action="changer" data-semaine="${k}" data-jour="${n}" data-moment="${moment}">${icone("swap")}Mettre un plat</button></div></div>`;
@@ -915,7 +941,7 @@ function repasDuJour(s, k, n, compact = false, sansCollation = false, avecCuire 
   const cuisineLeJour = courante && j.cuisine.some(c => fait(s, n, c.id));
   return `${j.retire ? `<p class="dujour" style="margin-bottom:14px"><strong>Jour mis de côté.</strong> Rien n'est prévu ni acheté pour ${j.jour.toLowerCase()} pour l'instant. Mets-y tes plats quand tu as décidé, ici ou dans Cuisine, ou copie un autre jour.</p>` : ""}
     <div class="exos">${lignes.map(([quand, id, detail, moment]) => { const r = recette(id);
-      if (id === "rien") return carteSansRepas(quand, k, n, moment);
+      if (id === "rien") return carteSansRepas(quand, k, n, moment, (j.sans_stock || []).includes(moment));
       const v = platDuJour(s, n, id, moment), compte = repasCompte(j, moment, id), t = tailleDe(j, id);
       // Déjà cuisiné ce jour-là : grisé, pour ne pas le confondre avec ce qui reste à faire (Taha, 19/11/2026).
       const cuit = courante && !!fait(s, n, id);
@@ -1698,7 +1724,7 @@ function carteProduit(pour, r, o) {
 // Les plats retirés pour de bon par la personne (Taha, 22/11/2026) : plus au catalogue ni dans les choix.
 // Un plat noté un jour depuis « Ajouter un repas » reste hors de tes plats tant que tu ne l'y mets pas (Taha, 23/11/2026).
 const estCopie = id => !!(recette(id) || {}).photo_de;          // le même plat une 2e fois le même jour (Taha, 28/11/2026)
-const estRetire = id => (E.plats_retires || []).includes(id) || (E.plats_hors_regime || []).includes(id) || !!(recette(id) || {}).cache || estCopie(id);
+const estRetire = id => (E.plats_retires || []).includes(id) || (E.plats_hors_regime || []).includes(id) || (E.plats_hors_outils || []).includes(id) || !!(recette(id) || {}).cache || estCopie(id);
 // Retiré pour de bon ou hors régime : jamais proposé. Un plat caché (noté un jour, pas gardé) se retrouve en le cherchant
 // (Taha, 27/11/2026 : « je l'ai créé 2 fois mais il remonte pas »).
 const estExclu = id => (E.plats_retires || []).includes(id) || (E.plats_hors_regime || []).includes(id) || estCopie(id);
@@ -2870,7 +2896,7 @@ function vueRecette({ arg, params }) {
     <section class="fc-bloc" aria-labelledby="tEtapes"><h2 id="tEtapes">Préparation</h2>
       ${r.source && /^https?:\/\//.test(r.source.lien || "") ? `<p class="cp-source"><a href="${esc(r.source.lien)}" target="_blank" rel="noopener">${icone("link")}Recette vue sur ${esc(r.source.site || "le web")}${r.source.auteur ? ` · ${esc(r.source.auteur)}` : ""}</a></p>` : ""}
       <ol class="etapes">${r.etapes.map(e => `<li>${esc(e)}</li>`).join("")}</ol>
-      ${r.four ? `<p class="petit discret" style="margin-top:10px">Four : ${esc(r.four)}.</p>` : ""}</section>
+      ${r.four ? `<p class="petit discret" style="margin-top:10px">Four : ${esc(r.four)}.</p>` : ""}${aLAirfryer(r)}</section>
   </article>`;
 }
 
@@ -3479,6 +3505,16 @@ document.addEventListener("click", ev => {
 document.addEventListener("keydown", ev => {
   if (ev.key === "Enter" && ev.target.closest && ev.target.closest(".regime-ajout")) { ev.preventDefault(); regimeAjouter(ev.target); }
 });
+// Les outils de la cuisine (Taha, 26/12/2026) : à la création du compte et dans Réglages. Rien de coché : tous les plats.
+const OUTILS = [["plaques", "Plaques de cuisson"], ["four", "Four"], ["airfryer", "Airfryer"], ["microondes", "Micro-ondes"], ["mixeur", "Mixeur ou blender"]];
+const champsOutils = (choisis = [], enDirect = false) => `<div class="regime outils">
+  <p class="petit discret">Coche ce que tu as : l'appli te propose des plats faisables avec. Rien de coché : tous les plats.</p>
+  <div class="puces-choix">${OUTILS.map(([v, n]) => `<label class="puce-choix"><input type="checkbox" name="outil" value="${v}"${choisis.includes(v) ? " checked" : ""}${enDirect ? " data-outil" : ""}><span>${n}</span></label>`).join("")}</div></div>`;
+const lireOutils = racine => [...racine.querySelectorAll('input[name="outil"]:checked')].map(i => i.value);
+// Un plat au four, chez qui n'a qu'un airfryer : la règle habituelle pour convertir la cuisson.
+const aLAirfryer = r => (E.outils || []).includes("airfryer") && !E.outils.includes("four")
+  && (r.four || (r.etapes || []).some(e => /enfourn|au four|\d{3}\s?°C/i.test(e)))
+  ? `<p class="petit discret note-airfryer" style="margin-top:10px">À l'airfryer : 20 °C de moins et environ 20 % de temps en moins. Surveille la fin de cuisson.</p>` : "";
 function lireRegime(racine) {
   const coches = nom => [...racine.querySelectorAll(`input[name="${nom}"]:checked`)].map(i => i.value);
   const reg = coches("reg");
@@ -3582,6 +3618,8 @@ function formulaireProfil(avecCode) {
     ${champ("objectif", "Objectif", choix("objectif", [["perte", "Perdre du poids"], ["maintien", "Garder mon poids"], ["prise", "Prendre du muscle"]]))}
     ${rubrique("Ce que tu manges")}
     ${champsRegime()}
+    ${avecCode ? rubrique("Ta cuisine") : `<p class="regime-titre">Ta cuisine</p>`}
+    ${champsOutils()}
     <div style="margin-bottom:18px"></div>
     <small id="eProfil" class="erreur" role="alert" style="display:block;margin-bottom:12px;color:var(--critique)"></small>
     <button class="bouton large" type="submit">Créer mon profil</button>
@@ -3802,13 +3840,20 @@ const motsStock = t => String(t || "").toLowerCase().normalize("NFD").replace(/[
   .map(m => m.replace(/(?<=..)[sx]$/, ""));
 // Le stock sur les plats (Taha, 22/11/2026) : un cadre vert si tout est en stock, orange s'il manque un ou deux
 // ingrédients, rouge au-delà ; une pastille « 2 manquent » qui, touchée, donne la liste. Rien sans stock.
+const isoJourDe = (s, n) => { const d = new Date(`${s.debut}T12:00:00`); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 function marquerStock(racine) {
   if (!E || !(E.stock || []).length || !E.stock_manque) return;
   racine.querySelectorAll('a.repas[href^="#/plat/"]:not([data-stock-vu]), a.rp-plat[href^="#/plat/"]:not([data-stock-vu]), .rp-plat[data-plat]:not([data-stock-vu])').forEach(a => {
     a.dataset.stockVu = "1";
     const id = a.dataset.plat || decodeURIComponent((a.getAttribute("href") || "").slice(7).split("?")[0]);
     if (!recette(id) || !estRepas(recette(id))) return;
-    const m = E.stock_manque[id] || [], carte = a.closest(".exo, li") || a;
+    let m = E.stock_manque[id] || [];
+    const carte = a.closest(".exo, li") || a;
+    // « Stock uniquement » : l'assiette de CE jour-là (réduite, ou sans un ingrédient absent), pas la recette entière (26/12/2026).
+    if (m.length && a.dataset.jour != null && E.reglages.stock_seul) {
+      const s = planDe(Number(a.dataset.semaine)), j = s && s.jours[Number(a.dataset.jour)], aj = j && (j.ajustes || {})[id];
+      if (aj) m = m.filter(([n]) => aj[n] !== 0 && (E.manque_jours[isoJourDe(s, Number(a.dataset.jour))] || []).some(x => x.nom === n));
+    }
     // Ni dans « Faisable avec ton stock » (déjà dit), ni sur ce qui est déjà mangé (Taha, 22/11/2026).
     if (a.closest(".stock-faisable, .histo-plats") || carte.classList.contains("cuisine-fait")) return;
     carte.classList.add("stock-cadre", !m.length ? "stock-ok" : m.length <= 2 ? "stock-peu" : "stock-loin");
@@ -5362,11 +5407,14 @@ function vueReglagesFlemmard() {
   <div class="reglages">
   <section class="bloc" aria-labelledby="tRepas" data-resume="${esc(resumeAlimentation(r, fodmap))}"><h2 id="tRepas">Mon alimentation</h2>
     <div class="options">
-      <label class="option"><input type="checkbox" id="rStockSeul"${r.stock_seul ? " checked" : ""}><span><b>Stock uniquement</b><small>Seulement des plats faits avec ce que tu as en stock. Décoché : surtout ton stock, avec un peu de variété.</small></span></label>
+      <label class="option"><input type="checkbox" id="rStockSeul"${r.stock_seul ? " checked" : ""}><span><b>Stock uniquement</b><small>Seulement des plats faits avec ton stock (huile, ail et épices supposés là). S'il ne suffit pas, le repas reste vide. Décoché : surtout ton stock, avec un peu de variété.</small></span></label>
       <label class="option"><input type="checkbox" id="rMemePlat"${r.meme_plat !== false ? " checked" : ""}><span><b>Le même plat midi et soir</b><small>Un seul plat par jour, au déjeuner et au dîner. Décoche pour deux plats différents.</small></span></label>
       <label class="option"><input type="checkbox" id="rFodmap"${fodmap ? " checked" : ""}><span><b>Pauvre en FODMAP</b><small>Seulement des plats pauvres en FODMAP.</small></span></label>
     </div>
     <div id="rRegime">${champsRegime(E.regime || {}, true)}</div>
+  </section>
+  <section class="bloc" aria-labelledby="tOutils" data-resume="${esc(OUTILS.filter(([v]) => (E.outils || []).includes(v)).map(([, n]) => n).join(" · ") || "Tous les plats")}"><h2 id="tOutils">Ma cuisine</h2>
+    <div id="rOutils">${champsOutils(E.outils || [], true)}</div>
   </section>
   ${blocObjectifs(`<div class="objectif-reglages">
       ${(E.phases || []).length > 1 && !E.phases_perso ? champ("rPhase", "Phase du programme", choix("rPhase", "phase", r.phase || "", [["", "Automatique, selon la date"], ...E.phases.map(p => [p.n, `${p.n}. ${esc(p.nom)}, ${nombre(p.kcal)} kcal`])])) : ""}
@@ -5400,6 +5448,9 @@ function vueReglagesFlemmard() {
   ${autre ? "" : `<section class="bloc" aria-labelledby="tLangue" data-resume="${esc((LANGUES.find(x => x[0] === LANGUE) || LANGUES[0])[1])}"><h2 id="tLangue">Langue</h2>
     <p class="doux petit sous-titre">L'appli s'affiche dans cette langue. Au départ, celle de ton téléphone.</p>
     ${choixLangue()}</section>
+  <section class="bloc" aria-labelledby="tTheme" data-resume="${THEMES.find(x => x[0] === themeChoisi())[1]}"><h2 id="tTheme">Apparence</h2>
+    <p class="doux petit sous-titre">Le mode sombre ou clair de l'appli, sur ce téléphone.</p>
+    ${choixTheme()}</section>
   <section class="bloc" aria-labelledby="tCompte" data-resume="Email, mot de passe"><h2 id="tCompte">Mon compte</h2>
     <form class="formulaire" id="fCoord" novalidate>
       <div class="champ"><label for="cEmail">Email</label><input id="cEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" placeholder="prenom@gmail.com"></div>
@@ -5520,16 +5571,21 @@ document.addEventListener("change", async ev => {
       if (rep !== true) return rendre();
     rendre();
       dire(!oui ? "Des plats variés, ton stock d'abord." : !(E.stock || []).length ? "Stock uniquement : ajoute d'abord ce que tu as dans Stock."
+        : repasSansStock() ? `Stock uniquement : ton stock ne suffit pas pour ${repasSansStock() > 1 ? `${repasSansStock()} repas` : "un repas"}, laissés vides. Ajoute ce que tu as dans Stock.`
         : E.stock_refaits ? `Stock uniquement : ${E.stock_refaits > 1 ? `${E.stock_refaits} repas refaits` : `${E.stock_refaits} repas refait`} avec ton stock.`
         : "Stock uniquement : rien à changer (déjà faisable, ou aucun plat entièrement faisable).");
     });
   }
   if (ev.target.dataset && ev.target.dataset.regime != null && $("rRegime"))
     agir("/api/regime", lireRegime($("rRegime")), "C'est noté : le catalogue et tes prochains menus en tiennent compte.");
+  if (ev.target.dataset && ev.target.dataset.outil != null && $("rOutils"))
+    agir("/api/outils", { outils: lireOutils($("rOutils")) }, "C'est noté : tes repas à venir se font avec ce que tu as.");
   if (ev.target.id === "rMemePlat") agir("/api/reglages", { meme_plat: ev.target.checked }, ev.target.checked
     ? "Le même plat midi et soir, dès aujourd'hui." : "Deux plats différents midi et soir, dès aujourd'hui.");
   if (ev.target.id === "rFodmap") agir("/api/profil/modifier", { fodmap: ev.target.checked }, ev.target.checked ? "Pauvre en FODMAP : pour les semaines composées." : "FODMAP retiré.");
 });
+// Les repas à venir laissés vides parce que le stock ne suffit pas (« Stock uniquement »).
+const repasSansStock = () => (E.mois ? E.mois.semaines.slice(E.mois.rang) : [E.semaine]).reduce((n, s) => n + ((s && s.jours) || []).reduce((m, j) => m + (j.sans_stock || []).length, 0), 0);
 function vueReglages() {
   if (enSuivi()) return vueReglagesFlemmard();
   barre("");
@@ -6112,7 +6168,8 @@ document.addEventListener("submit", async ev => {
       if ($(id) && !$(id).value) { $("eProfil").textContent = m; return $(id).focus(); }
     for (const cle of ["boucher", "fodmap"]) corps[cle] = f.has(cle);
     corps.regime = lireRegime(ev.target);
-    for (const cle of ["reg", "allergie", "autres"]) delete corps[cle];
+    corps.outils = lireOutils(ev.target);
+    for (const cle of ["reg", "allergie", "autres", "outil"]) delete corps[cle];
     corps.identifiant = String(corps.identifiant || "").trim().toLowerCase();
     corps.telephone = telComplet($("telephone"));
     const libelle = bouton.textContent;

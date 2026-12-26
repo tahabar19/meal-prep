@@ -280,12 +280,15 @@ def creer_profil(champs: dict) -> None:
     if os.path.isdir(d) and not os.listdir(d):
         os.rmdir(d)
     regime = champs.pop("regime", None)                              # ce qu'il évite : lactose, gluten, allergies…
+    outils = champs.pop("outils", None)                              # ce qu'il a pour cuisiner : four, airfryer…
     mod_profil.creer({**champs, "identifiant": UTILISATEUR, "mot_de_passe": "x" * 8}, 0, serveur.reglage)
     mod_profil.choisir(UTILISATEUR)
     # deux semaines d'un coup, comme les autres
     serveur._ecrire_p("reglages_site.json", {"nb_semaines": 2})
     if isinstance(regime, dict):
         serveur.regler_regime(regime)
+    if isinstance(outils, list):
+        serveur.regler_outils(outils)
     serveur.generer_mois(None, garder=False)
 
 
