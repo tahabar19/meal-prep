@@ -1011,7 +1011,7 @@ function tableauDeLaSemaine(s, k, n) {
   // Le plat le plus cher de la semaine : celui a ouvrir pour l'ecarter quand le budget est depasse (R-12).
   const cher = depasse ? Object.values(s.choix).filter(c => (recette(c.id) || {}).cat === "plat").sort((a, b) => b.cout - a.cout)[0] : null;
   const donnees = (cle, d = 0) => s.jours.map((x, i) => ({ etiquette: court(x), valeur: x[cle] || 0, detail: x.jour, choisi: i === n,
-                                                          couleur: i === n ? "var(--accent)" : "var(--s1)" }));
+                                                          couleur: i === n ? "var(--barre)" : "var(--s1)" }));
   apresRendu.push(() => {
     Graph.barres($("gKcal"), { donnees: donnees("kcal"), unite: "kcal", cible: o.kcal, hauteur: 210, titre: "Calories prévues chaque jour, comparées à l'objectif" });
     Graph.barres($("gProt"), { donnees: donnees("prot"), unite: "g", cible: o.prot, hauteur: 210, titre: "Protéines prévues chaque jour, comparées à l'objectif" });
@@ -1079,7 +1079,7 @@ function tableauDeLaSemaine(s, k, n) {
     </section>
     <section class="bloc" aria-labelledby="tKcal">
       <h2 id="tKcal">Calories par jour</h2>
-      <div class="legende"><span><i style="background:var(--s1)"></i>Prévu</span><span><i style="background:var(--accent)"></i>${j.jour}</span><span><i class="trait-cible"></i>Objectif</span></div>
+      <div class="legende"><span><i style="background:var(--s1)"></i>Prévu</span><span><i style="background:var(--barre)"></i>${j.jour}</span><span><i class="trait-cible"></i>Objectif</span></div>
       <div id="gKcal"></div>
     </section>
     <section class="bloc" aria-labelledby="tProt"><h2 id="tProt">Protéines par jour</h2><div id="gProt"></div></section>
@@ -1142,7 +1142,7 @@ function semaineCompacte(s, k, n) {
     const plus = $("mPlus");
     if (!plus) return;
     const donnees = cle => s.jours.map((x, i) => ({ etiquette: court(x), valeur: x[cle] || 0, detail: x.jour, choisi: i === n,
-                                                    couleur: i === n ? "var(--accent)" : "var(--s1)" }));
+                                                    couleur: i === n ? "var(--barre)" : "var(--s1)" }));
     const tracer = () => { if (!plus.open || plus.dataset.trace) return; plus.dataset.trace = "1";
       Graph.barres($("gKcal"), { donnees: donnees("kcal"), unite: "kcal", cible: o.kcal, hauteur: 190, titre: "Calories prévues chaque jour", nom: "Calories prévues" });
       Graph.barres($("gProt"), { donnees: donnees("prot"), unite: "g", cible: o.prot, hauteur: 190, titre: "Protéines prévues chaque jour", nom: "Protéines prévues" }); };

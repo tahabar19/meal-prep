@@ -20,6 +20,7 @@
   --encre:#f0efec; --texte:#d9d8d2; --discret:#9a9990;
   --filet:#303332; --filet-doux:#262827;
   --accent:#c8f04b; --accent-presse:#d5f76a; --sur-accent:#161b08; --choisi:#24291a;
+  --barre:#c8f04b;                                        /* les barres d'avancement et leurs légendes */
   --accent-encre:#c8f04b; --accent-doux:#5c6a2c;           /* l'accent en texte ou en trait ; l'accent passé */
   --vert:200 240 75; --violet:167 139 250; --ia-encre:#c4b5fd; --bleu:#7cc4ff; --ambre:#e9bf6a; --corail:#e79a86;
   --sur-fond:255 255 255; --pastille:17 19 18; --bulle:#2b2e2d; --champ:#131514; --indice:#5d605d;
@@ -35,16 +36,16 @@
    ailleurs dans cette feuille ne suivrait pas : toujours passer par une de ces variables. */
 :root[data-theme="clair"]{
   color-scheme:light;
-  --motifs:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22280%22 height=%22280%22 viewBox=%220 0 280 280%22%3E%3Cg fill=%22none%22 stroke=%22%234f8f14%22 stroke-width=%222.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E %3Cg transform=%22translate%2822 36%29 rotate%28-24%29%22%3E%3Crect x=%220%22 y=%227%22 width=%227%22 height=%2220%22 rx=%222.5%22/%3E%3Crect x=%228%22 y=%222%22 width=%227%22 height=%2230%22 rx=%222.5%22/%3E%3Cpath d=%22M15 17h22%22/%3E%3Crect x=%2237%22 y=%222%22 width=%227%22 height=%2230%22 rx=%222.5%22/%3E%3Crect x=%2245%22 y=%227%22 width=%227%22 height=%2220%22 rx=%222.5%22/%3E%3C/g%3E %3Cg transform=%22translate%28150 22%29 rotate%2810%29%22%3E%3Ccircle cx=%2224%22 cy=%2224%22 r=%2222%22/%3E%3Ccircle cx=%2224%22 cy=%2224%22 r=%2213%22/%3E%3Cpath d=%22M-8 8v12M-12 8v8a4 4 0 0 0 8 0V8M-8 20v20M56 8c5 3 5 14 0 16v16%22/%3E%3C/g%3E %3Cg transform=%22translate%2896 112%29 rotate%28-8%29%22%3E%3Cpath d=%22M2 40V30c0-6 6-9 12-9h6c-1-6-3-11 0-16 2-4 10-4 12 0 2 4 0 8-2 10 7 2 14 7 14 15 0 6-6 10-14 10z%22/%3E%3Cpath d=%22M20 21c3 3 8 4 12 2%22/%3E%3C/g%3E %3Cg transform=%22translate%28222 120%29 rotate%2812%29%22%3E%3Cpath d=%22M0 0h26l-3 38H3z%22/%3E%3Cpath d=%22M2 14c6 3 16 3 22 0%22/%3E%3C/g%3E %3Cg transform=%22translate%2830 186%29 rotate%28-12%29%22%3E%3Cpath d=%22M22 10c-6-5-16-3-18 6-3 11 5 24 12 24 3 0 4-2 6-2s3 2 6 2c7 0 15-13 12-24-2-9-12-11-18-6z%22/%3E%3Cpath d=%22M22 10c0-5 3-8 7-9%22/%3E%3C/g%3E %3Cg transform=%22translate%28160 206%29 rotate%286%29%22%3E%3Cpath d=%22M0 14h52c0 14-11 24-26 24S0 28 0 14z%22/%3E%3Cpath d=%22M-4 14h60%22/%3E%3Cpath d=%22M16 8c-3-4 3-6 0-10M26 8c-3-4 3-6 0-10M36 8c-3-4 3-6 0-10%22/%3E%3C/g%3E %3Cg transform=%22translate%28236 24%29 rotate%28-30%29%22%3E%3Cpath d=%22M0 18C0 8 8 0 18 0c0 10-8 18-18 18z%22/%3E%3Cpath d=%22M0 18L12 6%22/%3E%3C/g%3E %3Cg transform=%22translate%2896 22%29 rotate%2818%29%22%3E%3Cpath d=%22M6 0v14M2 0v8a4 4 0 0 0 8 0V0%22/%3E%3Cpath d=%22M6 14v20%22/%3E%3C/g%3E %3Cg transform=%22translate%28250 196%29 rotate%28-20%29%22%3E%3Crect x=%220%22 y=%220%22 width=%224%22 height=%2210%22 rx=%221.5%22/%3E%3Crect x=%225%22 y=%22-3%22 width=%224%22 height=%2216%22 rx=%221.5%22/%3E%3Cpath d=%22M9 5h12%22/%3E%3Crect x=%2221%22 y=%22-3%22 width=%224%22 height=%2216%22 rx=%221.5%22/%3E%3Crect x=%2226%22 y=%220%22 width=%224%22 height=%2210%22 rx=%221.5%22/%3E%3C/g%3E %3C/g%3E%3C/svg%3E");      /* en vert soutenu (Taha, 27/12/2026 : « comme WhatsApp ») */
+  --motifs:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22280%22 height=%22280%22 viewBox=%220 0 280 280%22%3E%3Cg fill=%22none%22 stroke=%22%233d7a0a%22 stroke-width=%222.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E %3Cg transform=%22translate%2822 36%29 rotate%28-24%29%22%3E%3Crect x=%220%22 y=%227%22 width=%227%22 height=%2220%22 rx=%222.5%22/%3E%3Crect x=%228%22 y=%222%22 width=%227%22 height=%2230%22 rx=%222.5%22/%3E%3Cpath d=%22M15 17h22%22/%3E%3Crect x=%2237%22 y=%222%22 width=%227%22 height=%2230%22 rx=%222.5%22/%3E%3Crect x=%2245%22 y=%227%22 width=%227%22 height=%2220%22 rx=%222.5%22/%3E%3C/g%3E %3Cg transform=%22translate%28150 22%29 rotate%2810%29%22%3E%3Ccircle cx=%2224%22 cy=%2224%22 r=%2222%22/%3E%3Ccircle cx=%2224%22 cy=%2224%22 r=%2213%22/%3E%3Cpath d=%22M-8 8v12M-12 8v8a4 4 0 0 0 8 0V8M-8 20v20M56 8c5 3 5 14 0 16v16%22/%3E%3C/g%3E %3Cg transform=%22translate%2896 112%29 rotate%28-8%29%22%3E%3Cpath d=%22M2 40V30c0-6 6-9 12-9h6c-1-6-3-11 0-16 2-4 10-4 12 0 2 4 0 8-2 10 7 2 14 7 14 15 0 6-6 10-14 10z%22/%3E%3Cpath d=%22M20 21c3 3 8 4 12 2%22/%3E%3C/g%3E %3Cg transform=%22translate%28222 120%29 rotate%2812%29%22%3E%3Cpath d=%22M0 0h26l-3 38H3z%22/%3E%3Cpath d=%22M2 14c6 3 16 3 22 0%22/%3E%3C/g%3E %3Cg transform=%22translate%2830 186%29 rotate%28-12%29%22%3E%3Cpath d=%22M22 10c-6-5-16-3-18 6-3 11 5 24 12 24 3 0 4-2 6-2s3 2 6 2c7 0 15-13 12-24-2-9-12-11-18-6z%22/%3E%3Cpath d=%22M22 10c0-5 3-8 7-9%22/%3E%3C/g%3E %3Cg transform=%22translate%28160 206%29 rotate%286%29%22%3E%3Cpath d=%22M0 14h52c0 14-11 24-26 24S0 28 0 14z%22/%3E%3Cpath d=%22M-4 14h60%22/%3E%3Cpath d=%22M16 8c-3-4 3-6 0-10M26 8c-3-4 3-6 0-10M36 8c-3-4 3-6 0-10%22/%3E%3C/g%3E %3Cg transform=%22translate%28236 24%29 rotate%28-30%29%22%3E%3Cpath d=%22M0 18C0 8 8 0 18 0c0 10-8 18-18 18z%22/%3E%3Cpath d=%22M0 18L12 6%22/%3E%3C/g%3E %3Cg transform=%22translate%2896 22%29 rotate%2818%29%22%3E%3Cpath d=%22M6 0v14M2 0v8a4 4 0 0 0 8 0V0%22/%3E%3Cpath d=%22M6 14v20%22/%3E%3C/g%3E %3Cg transform=%22translate%28250 196%29 rotate%28-20%29%22%3E%3Crect x=%220%22 y=%220%22 width=%224%22 height=%2210%22 rx=%221.5%22/%3E%3Crect x=%225%22 y=%22-3%22 width=%224%22 height=%2216%22 rx=%221.5%22/%3E%3Cpath d=%22M9 5h12%22/%3E%3Crect x=%2221%22 y=%22-3%22 width=%224%22 height=%2216%22 rx=%221.5%22/%3E%3Crect x=%2226%22 y=%220%22 width=%224%22 height=%2210%22 rx=%221.5%22/%3E%3C/g%3E %3C/g%3E%3C/svg%3E");      /* en vert soutenu (Taha, 27/12/2026 : « comme WhatsApp ») */
   --s1:#2f76cf; --s2:#c94f1e; --s3:#14835c;
   --canvas:#f0f5e6; --surface:#ffffff; --surface-fort:#ebede6; --survol:#e1e4da;
   --encre:#191b17; --texte:#363933; --discret:#62665c;
   --filet:#d3d6cb; --filet-doux:#e4e6de;
-  --accent:#b5df36; --accent-presse:#a5cf26; --sur-accent:#161b08; --choisi:#eef6d3;
-  --accent-encre:#4c6b00; --accent-doux:#cfdf9c;
-  --vert:112 150 14; --violet:124 92 230; --ia-encre:#6241c9; --bleu:#2f8fd6; --ambre:#8a5a00; --corail:#b0452c;
+  --accent:#94c11f; --accent-presse:#84ae18; --sur-accent:#131804; --choisi:#e5f0c4;
+  --barre:#74a312; --accent-encre:#3f5b00; --accent-doux:#bdd17f;
+  --vert:92 128 8; --violet:124 92 230; --ia-encre:#6241c9; --bleu:#2f8fd6; --ambre:#8a5a00; --corail:#b0452c;
   --sur-fond:0 0 0; --pastille:255 255 255; --bulle:#ffffff; --champ:#ffffff; --indice:#8b8f84;
-  --auth-carte:rgba(255,255,255,.88); --halo:#e3efbb; --fond-voile:#7a7b76;
+  --auth-carte:rgba(255,255,255,.88); --halo:#d3e69c; --fond-voile:#7a7b76;
   --peu-fond:#fbf0d9; --peu-encre:#7d5200; --loin-fond:#fbe5e3; --loin-encre:#a03330;
   --alerte:#a86a00; --critique:#c23a3a;
   --voile:rgba(20,22,18,.5); --ombre:0 -1px 0 var(--filet),0 -8px 24px rgba(0,0,0,.08);
@@ -333,7 +334,7 @@ section .vide,.bloc .vide{background:none;padding:6px 0 0}
 .barres li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:baseline;color:var(--encre)}
 .barres .v{font-size:.875rem;color:var(--discret);font-variant-numeric:tabular-nums}
 .barres .piste{grid-column:1/-1;height:8px;border-radius:4px;background:var(--surface-fort);overflow:hidden}
-.barres .piste i{display:block;height:100%;border-radius:inherit;background:var(--accent)}
+.barres .piste i{display:block;height:100%;border-radius:inherit;background:var(--barre)}
 .barres .bas .piste i{background:var(--alerte)}
 .lignes .bouton.sobre{margin-right:-8px}
 
@@ -341,14 +342,14 @@ section .vide,.bloc .vide{background:none;padding:6px 0 0}
 .trait{border:0;border-top:1px solid var(--filet);margin:0 0 14px}
 .faits.du-jour{margin:10px 0 12px}
 .kpis .piste{display:block;height:8px;margin-top:8px;border-radius:4px;background:var(--canvas);overflow:hidden}
-.kpis .piste i{display:block;height:100%;border-radius:inherit;background:var(--accent)}
+.kpis .piste i{display:block;height:100%;border-radius:inherit;background:var(--barre)}
 .colonnes{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;align-items:end;margin-top:16px}
 .colonnes.serre{gap:2px}
 .colonnes > div{display:grid;gap:6px;justify-items:center}
 .colonnes .tige{position:relative;display:flex;align-items:flex-end;width:100%;height:120px;border-radius:6px;background:var(--surface-fort)}
 .colonnes .tige::after{content:"";position:absolute;left:0;right:0;bottom:83.3%;border-top:1px dashed var(--discret)}
 .colonnes .tige i{display:block;width:100%;border-radius:6px;background:var(--accent-doux)}
-.colonnes .ici .tige i{background:var(--accent)}
+.colonnes .ici .tige i{background:var(--barre)}
 .colonnes small{font-size:12px;color:var(--discret);font-variant-numeric:tabular-nums}
 .colonnes.serre small{font-size:9px}
 .colonnes .ici small{color:var(--encre);font-weight:600}
@@ -442,7 +443,7 @@ section .vide,.bloc .vide{background:none;padding:6px 0 0}
 .mesure .valeurs{font-size:17px;color:var(--discret)}
 .mesure .valeurs b{color:var(--encre);font-weight:650}
 .mesure .piste{grid-column:1/-1;display:block;height:8px;border-radius:4px;background:var(--canvas);overflow:hidden}
-.mesure .piste i{display:block;height:100%;border-radius:inherit;background:var(--accent)}
+.mesure .piste i{display:block;height:100%;border-radius:inherit;background:var(--barre)}
 .mesure small{grid-column:1/-1;font-size:12.5px;color:var(--discret)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .choix-jour button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:56px;padding:8px 0;
@@ -481,7 +482,7 @@ section.bloc{background:var(--surface);border-radius:var(--r-carte);padding:20px
 .phases{display:grid;gap:3px;margin-bottom:6px}
 .phases i{height:8px;border-radius:4px;background:var(--surface-fort)}
 .phases i.faite{background:var(--accent-doux)}
-.phases i.encours{background:var(--accent)}
+.phases i.encours{background:var(--barre)}
 .phases-noms{display:grid;gap:3px;font-size:.72rem;color:var(--discret)}
 .phases-noms span.encours{color:var(--encre);font-weight:600}
 .rythme-ligne{display:flex;gap:6px;flex-wrap:wrap}
@@ -691,7 +692,7 @@ a.puce{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 
   .jauge small{font-size:.78rem;color:var(--discret);font-weight:500;letter-spacing:0}
   .m-repas .dujour{margin-top:10px}
   .jauge .piste{display:block;height:6px;border-radius:3px;background:var(--surface-fort);overflow:hidden}
-  .jauge .piste i{display:block;height:100%;border-radius:inherit;background:var(--accent)}
+  .jauge .piste i{display:block;height:100%;border-radius:inherit;background:var(--barre)}
   /* repas, cuisine, recettes : des lignes avec une petite vignette au lieu de grandes cartes */
   .exos:not(.catalogue){grid-template-columns:minmax(0,1fr);gap:0;background:var(--surface);border-radius:var(--r-carte);overflow:hidden}
   .exos:not(.catalogue) .exo{flex-direction:row;align-items:center;background:none;border-radius:0;transform:none}
@@ -777,7 +778,7 @@ textarea:focus-visible{outline:2px solid var(--accent-encre);outline-offset:1px}
 .histo-chiffres{display:grid;gap:4px;justify-items:end;font-size:.82rem;font-weight:500;color:var(--texte);margin-left:auto;white-space:nowrap}
 .histo-chiffres > span{display:flex;align-items:center;gap:8px}
 .mini-piste{display:inline-block;width:46px;height:5px;border-radius:3px;background:var(--surface-fort);overflow:hidden}
-.mini-piste i{display:block;height:100%;background:var(--accent)}
+.mini-piste i{display:block;height:100%;background:var(--barre)}
 .jour-histo .liste-notes{background:var(--surface-fort)}
 .mode-suivi{margin-bottom:16px}
 .mode-suivi p{margin:6px 0 12px}
@@ -1047,7 +1048,7 @@ section.suivi-courbe{margin-top:22px}
 .cal-jours > span{font-size:.72rem;color:var(--discret);padding:2px 0 4px}
 .cal-jours button{position:relative;height:40px;border:0;border-radius:10px;background:none;color:var(--encre);font:inherit;font-size:.9rem;cursor:pointer;font-variant-numeric:tabular-nums}
 .cal-jours button:disabled{color:var(--discret);opacity:.35;cursor:default}
-.cal-jours button.mange::after{content:"";position:absolute;left:50%;bottom:5px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--accent)}
+.cal-jours button.mange::after{content:"";position:absolute;left:50%;bottom:5px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--barre)}
 .cal-jours button.auj{box-shadow:inset 0 0 0 1px var(--filet)}
 .cal-jours button.choisi{background:var(--accent);color:var(--sur-accent);font-weight:600}
 .cal-jours button.choisi::after{background:var(--sur-accent)}
@@ -1060,7 +1061,7 @@ section.suivi-courbe{margin-top:22px}
 .legende-prevu{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:-4px 0 12px}
 .legende-prevu span{display:inline-flex;align-items:center;gap:6px}
 .legende-prevu i{flex:none;width:18px;height:8px;border-radius:4px;background:var(--prevu)}
-.legende-prevu i.mange{background:var(--accent)}
+.legende-prevu i.mange{background:var(--barre)}
 .legende-prevu i.bas{background:var(--alerte)}
 /* Jour et Avancement « Aujourd'hui » : la journée prévue en gris derrière ce qui est mangé (Taha, 20/11/2026) */
 .jauge .piste,.kpis .piste{position:relative}
@@ -1072,11 +1073,11 @@ section.suivi-courbe{margin-top:22px}
 .m-resume .legende-jauges{grid-column:1/-1;display:flex;gap:12px;margin:2px 0 0;font-size:.68rem;color:var(--discret);opacity:.7}
 .legende-jauges span{display:inline-flex;align-items:center;gap:5px}
 .legende-jauges i{width:12px;height:5px;border-radius:3px;background:var(--prevu)}
-.legende-jauges i.mange{background:var(--accent)}
+.legende-jauges i.mange{background:var(--barre)}
 /* Les barres de progression cerclées d'un fin trait clair : on voit où elles finissent (Taha, 20/11/2026) */
 .jauge .piste,.kpis .piste,.barres .piste{box-shadow:inset 0 0 0 1px rgb(var(--sur-fond) / .22)}
 /* « Consommé » : vert, ou orange sous 80 % du besoin */
-.legende-prevu i.consomme{background:linear-gradient(90deg,var(--accent) 50%,var(--alerte) 50%)}
+.legende-prevu i.consomme{background:linear-gradient(90deg,var(--barre) 50%,var(--alerte) 50%)}
 .legende-avancement{display:flex;gap:12px;margin:12px 0 -4px;font-size:.68rem;color:var(--discret);opacity:.7}
 /* l'eau : un bouton à cocher (Taha, 21/11/2026) ; l'historique montre l'eau bue */
 .eau .eau-txt{flex:1}
@@ -1331,7 +1332,7 @@ section.suivi-courbe.suivi-petit{padding:10px 12px!important}
 .mdp-jauge{display:block;height:4px;margin:8px 0 4px;border-radius:2px;background:var(--surface-fort);overflow:hidden}
 .mdp-jauge i{display:block;height:100%;width:0;border-radius:inherit;background:var(--alerte);transition:width .2s,background .2s}
 .mdp-jauge i[data-niveau="3"]{background:#e0c341}
-.mdp-jauge i[data-niveau="4"],.mdp-jauge i[data-niveau="5"]{background:var(--accent)}
+.mdp-jauge i[data-niveau="4"],.mdp-jauge i[data-niveau="5"]{background:var(--barre)}
 /* Sécurité iPhone (Taha, 22/11/2026, 2e capture) : si le fond s'arrête au-dessus du bas de l'écran, la barre d'onglets
    est elle-même assombrie et floutée comme le reste de la page : plus de bande opaque. */
 body:has(.carte-fond.ouvert) .nav-bas{filter:brightness(.35) blur(3px);transition:filter .28s ease}
@@ -1434,7 +1435,7 @@ html:has(.carte-fond.ouvert){background:var(--fond-voile)}
 /* Catalogue : Créer mon plat et Scanner un produit sur une ligne, en tuiles comme le Stock (Taha, 28/11/2026) */
 .cat-ajout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:-6px 0 14px}
 .stock-taper{margin:0 0 4px}
-.stock-taper-ok{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:36px;height:36px;display:grid;place-items:center;border:0;border-radius:50%;background:var(--accent);color:var(--canvas);cursor:pointer}
+.stock-taper-ok{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:36px;height:36px;display:grid;place-items:center;border:0;border-radius:50%;background:var(--accent);color:var(--sur-accent);cursor:pointer}
 .stock-taper-ok .ic{width:18px;height:18px}
 .stock-taper-ok.occupe{opacity:.5;animation:pulse 1s infinite alternate}
 #eStockTaper{display:block;min-height:1em;margin:2px 0 8px;color:var(--critique);font-size:.85rem}
@@ -1729,7 +1730,7 @@ input[type=date]::-webkit-datetime-edit{padding:0}
 .liste-courses label input{position:absolute;opacity:0;pointer-events:none}
 .liste-courses label i{display:grid;place-items:center;flex:none;width:22px;height:22px;border:1.5px solid var(--filet);border-radius:50%;color:transparent}
 .liste-courses label i .ic{width:13px;height:13px}
-.liste-courses input:checked + i{background:var(--accent);border-color:var(--accent-encre);color:var(--canvas)}
+.liste-courses input:checked + i{background:var(--accent);border-color:var(--accent-encre);color:var(--sur-accent)}
 .liste-courses input:checked ~ .lc-nom b{color:var(--discret);text-decoration:line-through}
 .liste-courses input:focus-visible + i{outline:2px solid var(--accent-encre);outline-offset:2px}
 .lc-nom{display:grid;flex:1;min-width:0}
@@ -1764,7 +1765,7 @@ input[type=date]::-webkit-datetime-edit{padding:0}
 .stock-onglets a .ic{width:17px;height:17px}
 .stock-onglets a[aria-current="page"]{background:var(--surface-fort);color:var(--encre)}
 .stock-onglets a[aria-current="page"] .ic{color:var(--accent-encre)}
-.stock-onglets a span{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--canvas);font-size:.7rem;
+.stock-onglets a span{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--sur-accent);font-size:.7rem;
   font-weight:700;display:inline-grid;place-items:center}
 .stock-chez .stock-liste{padding:0 14px 6px}
 button.stock-nom{display:inline-flex;align-items:center;gap:6px;padding:6px 0;border:0;background:none;font:inherit;font-size:.92rem;color:var(--encre);
@@ -2071,7 +2072,7 @@ body::before{opacity:.085}
 .ap-delta.mieux{color:var(--accent-encre)}
 .ap-delta.moins{color:var(--alerte)}
 .ap-piste{position:relative;grid-column:1/-1;height:4px;margin-top:5px;border-radius:2px;background:var(--canvas);overflow:hidden}
-.ap-piste i{position:absolute;top:0;bottom:0;left:0;border-radius:2px;background:var(--accent);opacity:.55}
+.ap-piste i{position:absolute;top:0;bottom:0;left:0;border-radius:2px;background:var(--barre);opacity:.55}
 .ap-piste i.ap-diff{opacity:1}
 .ap-piste i.ap-diff.retire{background:none;box-shadow:inset 0 0 0 1px rgb(var(--vert) / .45)}
 .ap-piste.trop i{background:var(--alerte)}
@@ -2399,7 +2400,7 @@ dialog.scan::backdrop{background:#000}
 .jauge .jm{display:flex;flex-direction:column;gap:1px;min-width:0}
 .jauge .jm small{display:flex;align-items:center;gap:5px;font-size:.72rem;color:var(--discret)}
 .jauge .jm small i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--prevu)}
-.jauge .jm.mange small i{background:var(--accent)}
+.jauge .jm.mange small i{background:var(--barre)}
 .jauge .jm.mange small{color:var(--accent-encre)}
 #contenu .jauge .jm.prevu b.chiffres{color:var(--discret);font-weight:550}
 .jauge .piste b{inset-inline-start:0;inset-inline-end:auto}
@@ -2412,7 +2413,7 @@ dialog.scan::backdrop{background:#000}
   .m-resume{display:grid;grid-template-columns:1fr 1fr;gap:24px;max-width:620px;margin:0 0 14px;padding:18px;background:var(--surface);border-radius:var(--r-carte)}
   .jauge b.chiffres{font-size:1.25rem;font-weight:650;letter-spacing:-.02em}
   .jauge .piste{display:block;height:6px;border-radius:3px;background:var(--surface-fort);overflow:hidden}
-  .jauge .piste i{display:block;height:100%;border-radius:inherit;background:var(--accent)}
+  .jauge .piste i{display:block;height:100%;border-radius:inherit;background:var(--barre)}
 }
 /* « C'est le même plat ? » : le plat existant montré avant de décider (25/12/2026) */
 .meme-plat .ap-tete{margin:14px 0 12px}
@@ -2458,8 +2459,8 @@ dialog.scan::backdrop{background:#000}
 @media (min-width:900px){.vi-bas{order:-1;border-top:0;border-bottom:1px solid var(--filet)} .vi-haut{order:-2;padding-bottom:6px}}
 
 /* Mode clair : l'ouverture, les motifs, et l'heure de l'iPhone (toujours écrite en blanc) sur un bandeau sombre */
-:root[data-theme="clair"] body::before,:root[data-theme="clair"] .auth::before{opacity:.22;-webkit-mask-image:none;mask-image:none}
-@keyframes ouvMotifsClair{to{opacity:.22}}
+:root[data-theme="clair"] body::before,:root[data-theme="clair"] .auth::before{opacity:.3;-webkit-mask-image:none;mask-image:none}
+@keyframes ouvMotifsClair{to{opacity:.3}}
 :root[data-theme="clair"] .ouverture::before{animation-name:ouvMotifsClair,ouvGlisse}
 :root[data-theme="clair"] .ouv-nom{color:var(--encre)}
 :root[data-theme="clair"] .ouv-bord,:root[data-theme="clair"] .ouv-vapeur{stroke:var(--encre)}
@@ -2469,3 +2470,6 @@ dialog.scan::backdrop{background:#000}
 :root[data-theme="clair"] .auth-carte{box-shadow:0 14px 40px rgba(0,0,0,.1)}
 :root[data-theme="clair"] .carte-fond.ouvert{background:rgba(20,22,18,.35)}
 :root[data-theme="clair"] .carte-fond.ouvert::before{background:rgba(20,22,18,.3)}
+:root[data-theme="clair"] .ouv-bol path[fill="#c8f04b"]{fill:var(--accent)}
+:root[data-theme="clair"] .ouv-contour{stroke:var(--accent)}
+:root[data-theme="clair"] .ouv-point{background:var(--accent)}
