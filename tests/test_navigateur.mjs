@@ -1251,8 +1251,8 @@ try {
     const sombre = await fond();
     vrai(await choisir('clair') === 'clair', 'le mode clair ne se pose pas');
     const clair = await fond();
-    vrai(clair !== sombre && /24\d, 24\d, 24\d/.test(clair), `le fond reste sombre (${clair})`);
-    vrai(await B.js(`document.querySelector('meta[name=theme-color]').content`) === '#f4f5f0', 'la barre du navigateur reste sombre');
+    vrai(clair !== sombre && /240, 245, 230/.test(clair), `le fond reste sombre (${clair})`);
+    vrai(await B.js(`document.querySelector('meta[name=theme-color]').content`) === '#f0f5e6', 'la barre du navigateur reste sombre');
     vrai(/Clair/.test(await B.js(`document.querySelector('#tTheme small').textContent`)), 'le résumé ne suit pas');
     // le texte se lit : au moins 4,5 de contraste entre l'encre et la carte
     const contraste = await B.js(`(() => { const L = v => { const d = document.createElement('i'); d.style.color = 'var(' + v + ')'; document.body.append(d);

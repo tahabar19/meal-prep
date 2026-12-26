@@ -97,7 +97,7 @@ function appliquerTheme() {
   const c = themeChoisi(), clair = c === "clair" || (c === "auto" && CLAIR_TEL.matches);
   document.documentElement.dataset.theme = clair ? "clair" : "sombre";
   const poser = (nom, v) => { const m = document.querySelector(`meta[name="${nom}"]`); if (m) m.content = v; };
-  poser("theme-color", clair ? "#f4f5f0" : "#111312"); poser("color-scheme", clair ? "light" : "dark");
+  poser("theme-color", clair ? "#f0f5e6" : "#111312"); poser("color-scheme", clair ? "light" : "dark");
 }
 appliquerTheme();
 CLAIR_TEL.addEventListener("change", appliquerTheme);

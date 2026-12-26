@@ -10,7 +10,7 @@
 (() => { let c = "sombre"; try { c = localStorage.getItem("mp-theme") || c; } catch (e) {}
   const clair = c === "clair" || (c === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
   document.documentElement.dataset.theme = clair ? "clair" : "sombre";
-  if (clair) { document.querySelector('meta[name="theme-color"]').content = "#f4f5f0"; document.querySelector('meta[name="color-scheme"]').content = "light"; } })();
+  if (clair) { document.querySelector('meta[name="theme-color"]').content = "#f0f5e6"; document.querySelector('meta[name="color-scheme"]').content = "light"; } })();
 </script>
 <title>Mon Meal Prep</title>
 <link rel="manifest" href="manifest.webmanifest?v=bol">
