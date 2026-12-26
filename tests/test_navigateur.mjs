@@ -1037,6 +1037,28 @@ try {
     await B.js(`(() => { const f = document.getElementById('filtre'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   });
 
+  // Taha, 27/12/2026 : « la barre de recherche n'est pas synchro avec le clavier ». Le champ était recréé à chaque lettre.
+  await test('Recherche : le champ reste le même pendant la frappe, la page autour est juste', async () => {
+    const lettres = async (id, mot, pause) => { for (const l of mot) {
+      await B.cdp('Input.dispatchKeyEvent', { type: 'keyDown', text: l, key: l, unmodifiedText: l }); await B.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: l }); await att(pause); } };
+    const nette = `(() => { const c = document.getElementById('contenu').cloneNode(true); c.querySelectorAll('.manque').forEach(x => x.remove());
+      c.querySelectorAll('*').forEach(x => { x.removeAttribute('data-stock-vu'); x.classList.remove('stock-cadre', 'stock-ok', 'stock-peu', 'stock-loin'); if (!x.className) x.removeAttribute('class'); if (x.id.startsWith('filtre')) x.removeAttribute('value'); });
+      return c.innerHTML; })()`;
+    for (const [page, id] of [['#/stock', 'filtre'], ['#/stock?v=courses', 'filtreCourses'], ['#/catalogue', 'filtre']]) {
+      await aller(page); vrai(await attendre(`!!document.getElementById('${id}')`, 10000) >= 0, `${page} : pas de barre`);
+      await B.js(`(() => { const c = document.getElementById('${id}'); window.__champ = c; window.__perdu = 0; c.addEventListener('blur', () => window.__perdu++); c.focus(); })()`);
+      await lettres(id, 'poulet', 170); await lettres(id, ' cu', 40); await att(500);
+      const x = JSON.parse(await B.js(`JSON.stringify({ meme: document.getElementById('${id}') === window.__champ, actif: document.activeElement === window.__champ, perdu: window.__perdu, texte: window.__champ.value })`));
+      vrai(x.meme && x.actif && !x.perdu, `${page} : champ recréé ou clavier lâché (${JSON.stringify(x)})`);
+      vrai(x.texte === 'poulet cu', `${page} : lettres perdues, « ${x.texte} »`);
+      const autour = await B.js(nette);
+      await B.js(`window.__champ.blur(); rendre()`); await att(300);
+      vrai(await B.js(`document.getElementById('${id}') !== window.__champ`), `${page} : la comparaison n'a pas refait la page`);
+      vrai(await B.js(nette) === autour, `${page} : la page refaite autour du champ n'est pas la même que refaite en entier`);
+      await B.js(`(f => { f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); })(document.getElementById('${id}'))`); await att(300);
+    }
+  });
+
   await test('Suivi : une mesure s\'enregistre', async () => {
     await aller('#/suivi');
     vrai(await attendre(`document.getElementById('formSuivi')`, 10000) >= 0, 'pas de formulaire');
